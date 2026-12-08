@@ -1,0 +1,38 @@
+{
+  "apiVersion": 1,
+  "id": "metadata-example",
+  "name": "Metadata Example",
+  "version": "1.0.0",
+  "description": "Example metadata and artwork source with an API key.",
+  "kind": "metadata",
+  "capabilities": [
+    "info",
+    "artwork"
+  ],
+  "settings": [
+    {
+      "key": "api_key",
+      "label": "API key",
+      "type": "password",
+      "secret": true,
+      "required": true,
+      "help": "Stored encrypted in the Core and never returned to the UI."
+    },
+    {
+      "key": "language",
+      "label": "Language",
+      "type": "select",
+      "default": "en",
+      "options": [
+        { "value": "en", "label": "English" },
+        { "value": "pt-BR", "label": "Português (Brasil)" }
+      ]
+    },
+    {
+      "key": "include_artwork",
+      "label": "Download artwork",
+      "type": "boolean",
+      "default": "true"
+    }
+  ]
+}

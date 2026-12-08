@@ -1,0 +1,19 @@
+{
+  "id": "theme-example",
+  "name": "Theme Example",
+  "version": "1.0.0",
+  "description": "Example dark theme without JavaScript.",
+  "author": "Example Author",
+  "license": "MIT",
+  "entry": "theme.css",
+  "preview": "preview.png",
+  "slots": [
+    "compatibility"
+  ],
+  "variables": {
+    "--bg": "#0b0d12",
+    "--sidebar": "#11141b",
+    "--panel": "#181c25",
+    "--accent": "#7dd3fc"
+  }
+}

@@ -1,0 +1,22 @@
+/* Example theme: variables and visual tweaks only. No JavaScript, no remote
+   @import, and no url() outside the package. */
+:root,
+body[data-theme="theme-example"] {
+  --bg: #0b0d12;
+  --sidebar: #11141b;
+  --panel: #181c25;
+  --panel-strong: #141822;
+  --panel-soft: #222838;
+  --border: #2b3346;
+  --border-soft: #202635;
+  --text: #dbe4f0;
+  --bright: #ffffff;
+  --muted: #8794a8;
+  --muted-strong: #b8c4d6;
+  --accent: #7dd3fc;
+  --accent-strong: #bae6fd;
+}
+
+body[data-theme="theme-example"] .topbar {
+  border-bottom-color: var(--border);
+}

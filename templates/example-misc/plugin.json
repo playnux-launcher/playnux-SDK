@@ -1,0 +1,60 @@
+{
+  "apiVersion": 1,
+  "id": "misc-example",
+  "name": "Misc Example",
+  "version": "1.0.0",
+  "description": "Misc plugin example: extra fields, slots, and settings.",
+  "kind": "utility",
+  "capabilities": [
+    "filesystem"
+  ],
+  "settings": [
+    {
+      "key": "refresh_minutes",
+      "label": "Refresh interval",
+      "type": "range",
+      "default": "30",
+      "min": 5,
+      "max": 240,
+      "step": 5,
+      "help": "The Core limits calls; smaller values use more network."
+    },
+    {
+      "key": "show_score",
+      "label": "Show score in game details",
+      "type": "boolean",
+      "default": "true"
+    },
+    {
+      "key": "notes_path",
+      "label": "Notes file",
+      "type": "path",
+      "placeholder": "~/Games/notes.json"
+    }
+  ],
+  "slots": [
+    {
+      "id": "details-after-about",
+      "label": "Extra details",
+      "priority": 10
+    }
+  ],
+  "fields": [
+    {
+      "key": "example_score",
+      "entity": "game",
+      "label": "Example score",
+      "type": "score",
+      "slot": "details-after-about",
+      "priority": 10
+    },
+    {
+      "key": "example_note",
+      "entity": "game",
+      "label": "Note",
+      "type": "long_text",
+      "slot": "details-after-about",
+      "priority": 20
+    }
+  ]
+}

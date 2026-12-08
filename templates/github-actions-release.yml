@@ -1,0 +1,63 @@
+name: Release
+
+# Copy this file to .github/workflows/release.yml in your plugin repository.
+# Push a tag like v1.0.0 and the workflow builds plugin.so when the folder has a
+# go.mod, creates the zip, writes SHA256SUMS, and publishes the GitHub Release.
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  plugin:
+    name: Build and publish the plugin package
+    runs-on: ubuntu-24.04
+    env:
+      # The .so must be built with the same Go toolchain as Playnux, because
+      # plugin.Open compares package hashes. Check the Playnux release workflow.
+      GO_VERSION: "1.27.2"
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: ${{ env.GO_VERSION }}
+
+      - name: Read the manifest
+        id: manifest
+        run: |
+          echo "id=$(node -p "require('./plugin.json').id")" >> "$GITHUB_OUTPUT"
+          echo "version=$(node -p "require('./plugin.json').version")" >> "$GITHUB_OUTPUT"
+
+      - name: Build plugin.so
+        run: |
+          if [ -f go.mod ]; then
+            go build -buildmode=plugin -o plugin.so .
+          else
+            echo "No go.mod: packaging a manifest-only artifact."
+          fi
+
+      - name: Package and hash
+        run: |
+          set -euo pipefail
+          files="plugin.json"
+          [ -f plugin.so ] && files="$files plugin.so"
+          [ -f README.md ] && files="$files README.md"
+          name="${{ steps.manifest.outputs.id }}-${{ steps.manifest.outputs.version }}.zip"
+          # shellcheck disable=SC2086
+          zip -q "$name" $files
+          sha256sum "$name" > SHA256SUMS
+
+      - name: Publish the GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            *.zip
+            SHA256SUMS
+          generate_release_notes: true

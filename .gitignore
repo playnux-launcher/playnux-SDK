@@ -1,0 +1,3 @@
+dist/
+templates/*/bin/
+.DS_Store
