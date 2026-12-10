@@ -1,8 +1,7 @@
 name: Release
 
 # Copy this file to .github/workflows/release.yml in your plugin repository.
-# Push a tag like v1.0.0 and the workflow builds plugin.so when the folder has a
-# go.mod, creates the zip, writes SHA256SUMS, and publishes the GitHub Release.
+# Push a tag to package a native plugin or a theme and publish its checksum.
 
 on:
   push:
@@ -17,9 +16,11 @@ jobs:
     name: Build and publish the plugin package
     runs-on: ubuntu-24.04
     env:
-      # The .so must be built with the same Go toolchain as Playnux, because
-      # plugin.Open compares package hashes. Check the Playnux release workflow.
+      # The .so must be built with the same Go toolchain and the same tags as
+      # Playnux, because plugin.Open compares package hashes. The official Linux
+      # app uses gtk3,production; change both values only with a matching app.
       GO_VERSION: "1.27.2"
+      PLAYNUX_GO_TAGS: "gtk3,production"
     steps:
       - name: Check out the repository
         uses: actions/checkout@v4
@@ -37,21 +38,21 @@ jobs:
 
       - name: Build plugin.so
         run: |
-          if [ -f go.mod ]; then
-            go build -buildmode=plugin -o plugin.so .
-          else
-            echo "No go.mod: packaging a manifest-only artifact."
+          if [ "$(node -p "require('./plugin.json').kind")" != "theme" ]; then
+            go build -tags "$PLAYNUX_GO_TAGS" -buildmode=plugin -o plugin.so .
           fi
 
       - name: Package and hash
         run: |
           set -euo pipefail
-          files="plugin.json"
-          [ -f plugin.so ] && files="$files plugin.so"
-          [ -f README.md ] && files="$files README.md"
           name="${{ steps.manifest.outputs.id }}-${{ steps.manifest.outputs.version }}.zip"
-          # shellcheck disable=SC2086
-          zip -q "$name" $files
+          if [ "$(node -p "require('./plugin.json').kind")" = "theme" ]; then
+            zip -qr "$name" . -x '.git/*' '.github/*' 'node_modules/*' 'dist/*' '*.so'
+          elif [ -f README.md ]; then
+            zip -q "$name" plugin.json plugin.so README.md
+          else
+            zip -q "$name" plugin.json plugin.so
+          fi
           sha256sum "$name" > SHA256SUMS
 
       - name: Publish the GitHub Release

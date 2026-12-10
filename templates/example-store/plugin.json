@@ -2,36 +2,14 @@
   "apiVersion": 1,
   "id": "store-example",
   "name": "Store Example",
-  "version": "1.0.0",
-  "description": "Minimal store example: catalog, web login, and launch.",
+  "version": "1.1.0",
+  "description": "A local demo store with two games and safe lifecycle commands.",
   "kind": "store",
   "capabilities": [
     "library",
     "launch",
     "install",
     "uninstall",
-    "web_login",
-    "filesystem"
-  ],
-  "settings": [
-    {
-      "key": "region",
-      "label": "Region",
-      "type": "select",
-      "default": "global",
-      "options": [
-        { "value": "global", "label": "Global" },
-        { "value": "br", "label": "Brazil" }
-      ]
-    },
-    {
-      "key": "catalog_url",
-      "label": "Catalog URL",
-      "type": "text",
-      "required": true,
-      "placeholder": "https://api.example.com/v1",
-      "help": "HTTPS only. The Core applies a timeout to each request.",
-      "help_url": "https://example.com/docs/catalog"
-    }
+    "local_library"
   ]
 }

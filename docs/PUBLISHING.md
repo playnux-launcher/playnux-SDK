@@ -9,16 +9,18 @@ cd my-plugin
 ```
 
 For a Go plugin, `make pack` compiles `plugin.so` with
-`go build -buildmode=plugin` and places it in the package together with
-`plugin.json`. The package must be `package main` and export
-`NewPlugin() pluginapi.Plugin`. For a theme, `theme.css` and the assets are the
-package.
+`go build -tags gtk3,production -buildmode=plugin` and places it in the package
+with `plugin.json`. The package must be `package main` and export
+`NewPlugin() pluginapi.Plugin`. For a theme, package the declared HTML entry or
+stylesheet and its assets. See [Theme frontends](THEMES.md).
 
-`plugin.json`/`theme.json` must be at the **root** of the `.zip`.
+`plugin.json` must be at the **root** of the `.zip`.
 
-Build the `.so` with the same Go toolchain and flags as the Playnux
-release. `plugin.Open` compares package hashes, so `-trimpath` or
-`-gcflags` on only one side makes the plugin refuse to load.
+Build the `.so` with the same Go toolchain, tags, and flags as the Playnux
+release. `plugin.Open` compares package hashes, so `-trimpath`, `-gcflags`, or a
+different `-tags` value on only one side makes the plugin refuse to load. The
+packer defaults to the official `gtk3,production` tags; set
+`PLAYNUX_GO_TAGS` to match a different app build.
 
 ## 2. Package
 
@@ -36,8 +38,9 @@ SHA-256: 3f2c...
 ```
 
 The script validates `apiVersion`, id, version, category, capabilities, settings,
-slots, and fields before creating the zip. If the folder has a `go.mod`, it also runs
-`go build -buildmode=plugin -o plugin.so .` before packaging.
+slots, and fields before creating the zip. If the folder has a `go.mod`, it also
+runs `go build -tags gtk3,production -buildmode=plugin -o plugin.so .` before
+packaging.
 
 ## 3. Publish the Release
 
@@ -67,7 +70,9 @@ Add the entry to `registry.json`:
   "downloadUrl": "https://github.com/you/my-plugin/releases/download/v1.0.0/my-plugin-1.0.0.zip",
   "sha256": "3f2c...",
   "repository": "you/my-plugin",
-  "description": "One sentence."
+  "description": "One sentence.",
+  "author": "Your name",
+  "icon": "https://example.com/my-plugin.png"
 }
 ```
 
