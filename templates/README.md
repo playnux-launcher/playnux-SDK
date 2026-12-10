@@ -1,15 +1,16 @@
 # Plugin and theme examples
 
-Each folder is a ready-to-copy **base template**. It contains the manifest and a
-README with the contract skeleton. Copy it, edit it, run `make pack DIR=...`, and
-publish the `.zip` in your Release.
+Each folder is a ready-to-copy example. The native folders contain
+`main.go`, `plugin.json`, `go.mod`, and a README; the theme contains its
+frontend assets and README. Copy one folder to its own module, edit it, run
+`make pack DIR=...`, and publish the `.zip` in your Release.
 
 | Folder | Category | Shows |
 | --- | --- | --- |
-| [`example-store/`](example-store/) | `store` | library, web login, installation, launch, and file requests to the Core |
-| [`example-metadata/`](example-metadata/) | `metadata` | metadata, artwork, and settings with a secret |
-| [`example-misc/`](example-misc/) | `misc` | custom plugin with settings and file access |
-| [`example-theme/`](example-theme/) | `theme` | visual package without JavaScript |
+| [`example-store/`](example-store/) | `store` | local demo library, capabilities, launch/install/uninstall commands executed by the Core, and clear errors |
+| [`example-metadata/`](example-metadata/) | `metadata` | offline lookup by name, declared fields, not-found handling, and no credentials |
+| [`example-misc/`](example-misc/) | `utility` | compatibility fields: one simple `text` and one structured `json` rendered by the active theme |
+| [`example-theme/`](example-theme/) | `theme` | A minimal List, Grid, and Big Picture interface on the public theme API |
 
 ## What a plugin CAN do
 
@@ -24,8 +25,8 @@ publish the `.zip` in your Release.
     `UninstallCommand`) and optional capabilities such as `LocalLibrary`,
     `EmulationLibrary`, `InstalledImporter`, `WebAuthenticator`;
   - metadata: `pluginapi.MetadataPlugin` (+ `ArtworkPicker`);
-  - compatibility: `pluginapi.CompatibilityPlugin`;
-  - misc: `pluginapi.Plugin` plus the capabilities it declares.
+  - compatibility: `pluginapi.CompatibilityPlugin` (a utility can implement it too);
+  - utility: `pluginapi.Plugin` plus the capabilities it declares.
 - Declare typed settings fields (`text`, `password`, `number`, `range`,
   `boolean`, `select`, `path`, `textarea`). The theme renders the controls; the
   plugin never sends HTML.
@@ -51,9 +52,15 @@ publish the `.zip` in your Release.
 
 ## Themes
 
-A theme is a visual package: CSS, fonts, and images. It **does not** execute
-JavaScript, talk to the network, or access the database. The catalog accepts the
-package with a hash; Playnux applies only the visual files listed in `theme.json`.
+A theme can provide an HTML entry with bundled JavaScript, CSS, and assets,
+or a CSS preset for the built-in frontend. The package needs `plugin.json` with
+`kind: "theme"`; `entry` is optional for a CSS-only theme. See the
+[theme frontend contract](../docs/THEMES.md) for the message format, public game
+fields, actions, and the fixed System boundary.
+
+A theme owns List, Grid, and Big Picture inside an isolated frame. It never
+imports the Core, receives credentials, or runs commands. Requests for plugin
+data are explicit per selected game, and the host validates every action.
 
 ## How `plugin.json` relates to the code
 
@@ -77,9 +84,9 @@ the manifest before registering. If the two diverge, the package is invalid.
 Copy [`github-actions-release.yml`](github-actions-release.yml) to
 `.github/workflows/release.yml` in your plugin repository. A `v*` tag builds
 `plugin.so` (when the folder has a `go.mod`), creates the zip, writes
-`SHA256SUMS`, and publishes the GitHub Release. Keep `GO_VERSION` equal to the
-Go toolchain used by the Playnux release: `plugin.Open` rejects a `.so` built
-with a different toolchain.
+`SHA256SUMS`, and publishes the GitHub Release. Keep `GO_VERSION` and `PLAYNUX_GO_TAGS` equal to the
+Go toolchain and tags used by the Playnux release: `plugin.Open` rejects a `.so`
+built with a different toolchain or with different tags.
 
 ## Publishing to the catalog
 

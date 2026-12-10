@@ -1,0 +1,10 @@
+{
+  "apiVersion": 1,
+  "id": "theme-example",
+  "name": "Example Theme",
+  "version": "1.1.2",
+  "description": "A minimal List, Grid, and Big Picture interface for the public Playnux theme API.",
+  "kind": "theme",
+  "entry": "index.html",
+  "surface": "both"
+}

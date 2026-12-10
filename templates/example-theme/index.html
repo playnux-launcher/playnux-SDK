@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="dark">
+    <title>Example Theme</title>
+    <link rel="stylesheet" href="theme.css">
+    <script type="module" src="theme.js"></script>
+  </head>
+  <body>
+    <img id="backdrop" class="backdrop" alt="" hidden>
+    <header class="top">
+      <div class="brand">
+        <span class="eyebrow">Playnux theme</span>
+        <h1 id="title">Example Theme</h1>
+      </div>
+      <nav class="nav" aria-label="Library and Playnux screens">
+        <button id="view-grid" type="button" aria-pressed="true">Grid</button>
+        <button id="view-list" type="button" aria-pressed="false">List</button>
+        <span class="nav-gap" aria-hidden="true"></span>
+        <button id="add-game" type="button">Add game</button>
+        <button id="open-store" type="button">Store</button>
+        <button id="open-installed" type="button">Installed</button>
+        <button id="open-settings" type="button">Settings</button>
+        <button id="big-picture" class="accent" type="button">Big Picture</button>
+      </nav>
+    </header>
+
+    <main>
+      <section id="library" class="library" aria-label="Library">
+        <div class="library-head">
+          <p id="count" class="count" aria-live="polite">Loading library…</p>
+          <label class="search">Search
+            <input id="search" type="search" autocomplete="off" spellcheck="false" placeholder="Filter this library">
+          </label>
+        </div>
+        <div id="games" class="games" aria-label="Games"></div>
+        <p id="empty" class="empty" hidden>No game matches this filter.</p>
+      </section>
+
+      <aside id="details" class="details" aria-label="Selected game" aria-live="polite"></aside>
+    </main>
+
+    <p id="status" class="status" role="status" aria-live="polite"></p>
+  </body>
+</html>
