@@ -1,0 +1,56 @@
+{
+  "apiVersion": 1,
+  "id": "connection-example",
+  "name": "Connection Example",
+  "version": "1.0.0",
+  "description": "Demonstrates settings, a filesystem request, and public compatibility fields.",
+  "kind": "utility",
+  "capabilities": ["compatibility", "filesystem"],
+  "settings": [
+    {
+      "key": "profile_folder",
+      "label": "Profile folder",
+      "type": "path",
+      "placeholder": "/home/me/.config/my-store",
+      "help": "The Core lists this folder for the plugin; the plugin never reads the disk itself."
+    },
+    {
+      "key": "label",
+      "label": "Status label",
+      "type": "text",
+      "default": "Connected",
+      "help": "A plain setting rendered by the Core's settings screen."
+    },
+    {
+      "key": "show_source",
+      "label": "Include the game source in the report",
+      "type": "boolean",
+      "default": "true"
+    }
+  ],
+  "slots": [
+    {
+      "id": "compatibility",
+      "label": "Compatibility",
+      "priority": 10
+    }
+  ],
+  "fields": [
+    {
+      "key": "connection_status",
+      "entity": "game",
+      "label": "Connection",
+      "type": "text",
+      "slot": "compatibility",
+      "priority": 10
+    },
+    {
+      "key": "connection_report",
+      "entity": "game",
+      "label": "Connection report",
+      "type": "json",
+      "slot": "compatibility",
+      "priority": 20
+    }
+  ]
+}

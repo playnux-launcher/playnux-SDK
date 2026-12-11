@@ -43,6 +43,11 @@ make pack DIR=my-plugin                 # dist/my-plugin-<version>.zip + SHA-256
 catalog pull request. The complete release flow is in
 [Publishing](docs/PUBLISHING.md).
 
+The runnable [`example-connection`](templates/example-connection/) shows
+settings, brokered filesystem access, compatibility fields, and the full
+plugin-to-Core lifecycle. Its walkthrough is in
+[`docs/PLUGIN-CONNECTION.md`](docs/PLUGIN-CONNECTION.md).
+
 ## The smallest native plugin
 
 A native plugin needs three things: a `main` package, an exported
@@ -157,6 +162,7 @@ Install the zip from the Plugins screen, or unpack it under
 | [`example-store`](templates/example-store/) | A local demo library, capabilities, and launch/install/uninstall commands. |
 | [`example-metadata`](templates/example-metadata/) | An offline metadata lookup with declared fields and not-found handling. |
 | [`example-misc`](templates/example-misc/) | A compatibility plugin with a text field and a structured JSON field. |
+| [`example-connection`](templates/example-connection/) | Settings, brokered filesystem access, compatibility fields, and the plugin-to-Core lifecycle. |
 | [`example-theme`](templates/example-theme/) | A minimal HTML theme using the public browser bridge. |
 | [`minimal-theme`](templates/minimal-theme/) | The smallest complete theme: one HTML file on the raw bridge. |
 | [`minimal-big-picture`](templates/minimal-big-picture/) | The minimum Big Picture: cover grid, controller navigation, hints, and search. |
