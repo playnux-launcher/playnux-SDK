@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="dark">
+    <title>Minimal Big Picture</title>
+    <!-- Shared runtime: bridge, input, navigation, glyphs, keyboard, search. -->
+    <link rel="stylesheet" href="/theme-runtime/v1/playnux-theme.css">
+    <script src="/theme-runtime/v1/playnux-theme.js"></script>
+    <link rel="stylesheet" href="theme.css">
+    <script src="theme.js" defer></script>
+  </head>
+  <body>
+    <main id="bp" class="bp" aria-label="Big Picture">
+      <header class="bp-top">
+        <h1>Big Picture</h1>
+        <button id="search" class="chip" type="button">Search</button>
+        <button id="settings" class="chip" type="button">Settings</button>
+      </header>
+
+      <div id="grid" class="grid" aria-label="Games"></div>
+      <p id="empty" class="empty" hidden>No game matches this search.</p>
+
+      <div id="hints" class="hints"></div>
+
+      <div id="overlay" class="pn-search" hidden>
+        <div class="pn-search-panel" role="dialog" aria-modal="true" aria-label="Search games">
+          <input id="field" class="pn-search-field" type="search" autocomplete="off" spellcheck="false" placeholder="Search games">
+          <div id="keyboard" class="pn-keyboard"></div>
+        </div>
+      </div>
+    </main>
+  </body>
+</html>

@@ -1,0 +1,10 @@
+{
+  "apiVersion": 1,
+  "id": "minimal-big-picture",
+  "name": "Minimal Big Picture",
+  "version": "1.0.0",
+  "description": "The smallest Big Picture a theme can ship: a cover grid, controller navigation, the footer hints, and search, all on the shared runtime.",
+  "kind": "theme",
+  "entry": "index.html",
+  "surface": "big-picture"
+}

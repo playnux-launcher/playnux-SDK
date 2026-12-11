@@ -10,7 +10,9 @@ frontend assets and README. Copy one folder to its own module, edit it, run
 | [`example-store/`](example-store/) | `store` | local demo library, capabilities, launch/install/uninstall commands executed by the Core, and clear errors |
 | [`example-metadata/`](example-metadata/) | `metadata` | offline lookup by name, declared fields, not-found handling, and no credentials |
 | [`example-misc/`](example-misc/) | `utility` | compatibility fields: one simple `text` and one structured `json` rendered by the active theme |
-| [`example-theme/`](example-theme/) | `theme` | A minimal List, Grid, and Big Picture interface on the public theme API |
+| [`example-theme/`](example-theme/) | `theme` | A complete List, Grid, and Big Picture interface on the public theme API |
+| [`minimal-theme/`](minimal-theme/) | `theme` | The smallest complete theme: one HTML file on the raw bridge, no runtime |
+| [`minimal-big-picture/`](minimal-big-picture/) | `theme` | The minimum Big Picture: cover grid, controller navigation, hints, and search |
 
 ## What a plugin CAN do
 
