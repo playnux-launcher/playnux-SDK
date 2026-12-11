@@ -21,6 +21,7 @@ package main
 
 import (
 	"context"
+	_ "embed"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -31,12 +32,26 @@ import (
 	"github.com/playnux/core/store"
 )
 
-// These constants must agree with plugin.json. The loader compares the id,
-// version, and apiVersion compiled into the .so with the manifest on disk.
-const (
-	pluginID      = "store-example"
-	pluginName    = "Store Example"
-	pluginVersion = "1.1.0"
+// plugin.json is the single source of truth for the package manifest. Embedding
+// it keeps the manifest returned by the Go plugin byte-for-byte derived from
+// the same declaration Playnux reads before loading plugin.so.
+//
+//go:embed plugin.json
+var pluginManifestJSON []byte
+
+var embeddedManifest = readEmbeddedManifest()
+
+func readEmbeddedManifest() pluginapi.Manifest {
+	var manifest pluginapi.Manifest
+	if err := json.Unmarshal(pluginManifestJSON, &manifest); err != nil {
+		panic(fmt.Sprintf("invalid embedded plugin.json: %v", err))
+	}
+	return manifest
+}
+
+var (
+	pluginID   = embeddedManifest.ID
+	pluginName = embeddedManifest.Name
 )
 
 // Plugin is the value returned by NewPlugin. It has no fields because this
@@ -60,23 +75,11 @@ func NewPlugin() pluginapi.Plugin {
 
 // Manifest describes the plugin before any game data is requested. Playnux uses
 // it to show the plugin in Settings and to know which actions are available.
-// This declaration should stay identical to plugin.json.
+// The package manifest is decoded from the embedded plugin.json.
 func (p *Plugin) Manifest() pluginapi.Manifest {
-	return pluginapi.Manifest{
-		APIVersion:  pluginapi.SupportedAPIVersion,
-		ID:          pluginID,
-		Name:        pluginName,
-		Version:     pluginVersion,
-		Description: "A local demo store with two games and safe lifecycle commands.",
-		Kind:        pluginapi.KindStore,
-		Capabilities: []pluginapi.Capability{
-			pluginapi.CapabilityLibrary,
-			pluginapi.CapabilityLaunch,
-			pluginapi.CapabilityInstall,
-			pluginapi.CapabilityUninstall,
-			pluginapi.CapabilityLocalLibrary,
-		},
-	}
+	manifest := embeddedManifest
+	manifest.Capabilities = append([]pluginapi.Capability(nil), embeddedManifest.Capabilities...)
+	return manifest
 }
 
 // ID identifies the rows this provider owns. It must equal Manifest().ID and

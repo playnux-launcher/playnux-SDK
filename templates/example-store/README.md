@@ -13,8 +13,8 @@ working directory instead of giving every store arbitrary shell access.
 
 | File | Purpose |
 | --- | --- |
-| `main.go` | The Go plugin: manifest, demo library, and lifecycle commands. |
-| `plugin.json` | The package manifest. Its `id`, `version`, and `apiVersion` must match `main.go`. |
+| `main.go` | The Go plugin: demo library and lifecycle commands; it embeds and returns the package manifest. |
+| `plugin.json` | The single source of truth for the package manifest, embedded into the Go plugin at build time. |
 | `go.mod` | Makes this folder an independent Go module. |
 
 ## Try it
@@ -42,29 +42,11 @@ prints a demonstration sentence.
 
 ## Manifest and code are the same contract
 
-`plugin.json` is what Playnux reads before opening native code. `Manifest()`
-returns the same declaration from inside the `.so`. The loader compares the
-identity fields, so a package cannot be renamed or replaced without its Go code
-noticing.
-
-```go
-func (p *Plugin) Manifest() pluginapi.Manifest {
-    return pluginapi.Manifest{
-        APIVersion: pluginapi.SupportedAPIVersion, // 1
-        ID:         "store-example",
-        Name:       "Store Example",
-        Version:    "1.1.0",
-        Kind:       pluginapi.KindStore,
-        Capabilities: []pluginapi.Capability{
-            pluginapi.CapabilityLibrary,
-            pluginapi.CapabilityLaunch,
-            pluginapi.CapabilityInstall,
-            pluginapi.CapabilityUninstall,
-            pluginapi.CapabilityLocalLibrary,
-        },
-    }
-}
-```
+`plugin.json` is the one manifest declaration. `main.go` embeds that file with
+Go's `embed` package and decodes it for `Manifest()`, so the package no longer
+has a second handwritten copy of the ID, version, capabilities, or description.
+Playnux reads the packaged JSON before loading native code and compares its
+identity fields with the manifest returned by the `.so`.
 
 `local_library` is the capability; implementing `IsLocal() bool` is the Go side
 of the same decision. Local sources have no session, so Playnux marks them as

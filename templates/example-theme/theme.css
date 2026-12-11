@@ -121,42 +121,97 @@ main {
 .status { position: fixed; right: 1rem; bottom: 1rem; z-index: 5; max-width: 30rem; margin: 0; padding: .6rem .8rem; border-radius: .45rem; background: #232d3d; color: #dce6f5; opacity: 0; transition: opacity .18s ease; }
 .status.is-visible { opacity: 1; }
 
-/* Big Picture uses the same data and controls, with one focused column. */
-body.big-picture .top { position: fixed; inset: 0 0 auto; width: 100%; padding: 1.5rem 2rem; background: linear-gradient(#0c0f15dd, transparent); }
-body.big-picture .nav button:not(.accent) { background: #161d28cc; }
-body.big-picture main { display: block; min-height: 100vh; padding: 0; }
-body.big-picture .library {
-  position: fixed;
-  inset: auto 0 0;
-  z-index: 4;
-  padding: 5rem 2rem 1.5rem;
-  background: linear-gradient(transparent, #0c0f15 45%);
-}
-body.big-picture .library-head { display: none; }
-body.big-picture .games { display: flex; gap: .65rem; overflow-x: auto; padding: .4rem 0 1rem; scroll-snap-type: x mandatory; }
-body.big-picture .game { flex: 0 0 7.5rem; scroll-snap-align: center; background: #151b25cc; }
-body.big-picture .details {
-  position: fixed;
-  inset: 0;
-  z-index: 3;
-  display: flex;
-  flex-direction: column;
-  justify-content: flex-end;
-  max-width: 52rem;
-  margin: 0 auto;
-  padding: 7rem 2rem 16rem;
-  border: 0;
-  border-radius: 0;
-  background: none;
-}
-body.big-picture .hero { display: none; }
-body.big-picture .details h2 { font-size: clamp(2rem, 5vw, 4rem); line-height: 1; }
-body.big-picture .description { max-width: 44rem; }
-body.big-picture .plugins { max-height: 9rem; overflow: auto; }
-body.big-picture .status { bottom: 13rem; }
+/* Big Picture is its own surface. The library pages are hidden, the host frame
+   owns the window, and the shared runtime draws the hints, the drawer, and the
+   on-screen keyboard. */
+body.big-picture .top { display: none; }
+body.big-picture main { display: none; }
+body.big-picture .status { bottom: 1rem; }
 
 @media (max-width: 800px) {
   main { grid-template-columns: 1fr; }
   .details { order: -1; }
-  body.big-picture .details { padding-bottom: 17rem; }
 }
+
+/* Big Picture: a cover grid, the runtime hint bar, the search keyboard, and the
+   settings drawer (both drawn by the shared runtime). */
+.bp {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  min-height: 100vh;
+  padding: 1.5rem 2rem 1rem;
+}
+.bp[hidden] { display: none; }
+.bp-top { display: flex; align-items: center; gap: .8rem; }
+.bp-heading {
+  margin: 0;
+  font-size: 1.35rem;
+  letter-spacing: .05em;
+  text-transform: uppercase;
+}
+.bp-top .bp-action:first-of-type { margin-left: auto; }
+.bp-grid {
+  display: grid;
+  flex: 1;
+  grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr));
+  gap: .8rem;
+  align-content: start;
+  overflow-y: auto;
+  padding-bottom: .5rem;
+}
+.bp-card {
+  display: flex;
+  flex-direction: column;
+  gap: .35rem;
+  padding: .4rem;
+  text-align: left;
+  background: var(--surface);
+}
+.bp-card img,
+.bp-card .card-art {
+  width: 100%;
+  aspect-ratio: 3 / 4;
+  object-fit: cover;
+  border-radius: .3rem;
+  background: #101722;
+}
+.bp-card span {
+  overflow: hidden;
+  font-size: .82rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.bp-card[aria-pressed="true"] { outline: 2px solid var(--accent); outline-offset: 1px; }
+.bp-hints {
+  display: flex;
+  gap: 1.1rem;
+  padding: .55rem .2rem;
+  color: var(--muted);
+  font-size: .85rem;
+}
+.bp-hints[hidden] { display: none; }
+.bp-search-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: grid;
+  place-items: center;
+  padding: 2rem;
+  background: #05080ccc;
+}
+.bp-search-overlay[hidden] { display: none; }
+.bp-search-panel {
+  display: flex;
+  flex-direction: column;
+  gap: .8rem;
+  /* The shared default: the runtime's keyboard width (95% of the window). */
+  width: min(var(--pn-keyboard-width), 100%);
+  max-height: 100%;
+  padding: 1rem;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: .6rem;
+  background: #0f141c;
+}
+.bp-search-panel input { width: 100%; }

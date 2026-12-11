@@ -5,6 +5,10 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="color-scheme" content="dark">
     <title>Example Theme</title>
+    <!-- Shared theme runtime: bridge, controller/keyboard input, navigation,
+         glyphs, artwork loading, settings, keyboard, formatting, and prefs. -->
+    <link rel="stylesheet" href="/theme-runtime/v1/playnux-theme.css">
+    <script src="/theme-runtime/v1/playnux-theme.js"></script>
     <link rel="stylesheet" href="theme.css">
     <script type="module" src="theme.js"></script>
   </head>
@@ -41,6 +45,23 @@
 
       <aside id="details" class="details" aria-label="Selected game" aria-live="polite"></aside>
     </main>
+
+    <section id="bp" class="bp" hidden aria-label="Big Picture">
+      <header class="bp-top">
+        <h1 class="bp-heading">Big Picture</h1>
+        <button id="bp-search" class="bp-action" type="button">Search</button>
+        <button id="bp-settings" class="bp-action" type="button">Settings</button>
+      </header>
+      <div id="bp-games" class="bp-grid" aria-label="Games"></div>
+      <div id="bp-hints" class="bp-hints"></div>
+      <div id="bp-search-overlay" class="bp-search-overlay" hidden>
+        <div class="bp-search-panel" role="dialog" aria-modal="true" aria-label="Search games">
+          <input id="bp-input" type="search" autocomplete="off" spellcheck="false" placeholder="Search games">
+          <div id="bp-keyboard" class="pn-keyboard"></div>
+        </div>
+      </div>
+      <div id="bp-settings-panel" class="pn-settings" aria-hidden="true"></div>
+    </section>
 
     <p id="status" class="status" role="status" aria-live="polite"></p>
   </body>

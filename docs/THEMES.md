@@ -109,6 +109,10 @@ change, and while an operation starts or ends.
 | `surface` | string | `library` or `big-picture`. |
 | `textScale` | number | The user's interface scale, such as `1.4`. Use it as a multiplier, not as a pixel size. |
 | `busy` | boolean | `true` while Playnux is launching, installing, or uninstalling any game. Disable actions while busy. |
+| `reducedMotion` | boolean | `true` when the user disables transitions or the OS requests reduced motion. Themes should disable nonessential animations and transitions. |
+| `language` | string | The interface language, `en` or `pt-BR`. Present since the runtime shipped. |
+| `themeId` | string | The package id, such as `steam-theme`. Empty in the development preview. |
+| `preferences` | object | The small JSON object this theme stored, or `{}`. See *Theme preferences*. |
 | `games` | array | Public game records, described below. |
 
 Each game has this public shape:
@@ -185,6 +189,7 @@ sendAction("launch", game.id);
 | `store` | — | Opens the fixed Plugin Store. |
 | `installed` | — | Opens the fixed Installed plugins screen. |
 | `notifications` | — | Opens Playnux notification history. |
+| `closeNotifications` | — | Closes Playnux notification history, when it is open. |
 | `enterBigPicture` | — | Enters the host's Big Picture mode. |
 | `exitBigPicture` | — | Returns to the library. |
 
@@ -246,6 +251,16 @@ The host answers with:
 }
 ```
 
+The raw bridge also supports `request: "trailerSources"` for themes that do not
+load the shared runtime. Send the selected `gameId`, a unique `requestId`, and
+optional `highQuality: true`; the host answers with a `trailerSources` message
+containing that game/request ID, `sources: string[]`, and `youtubeUrl: string`.
+The host validates the game and returns only provider URLs it can expose, plus
+a local wrapper URL when a validated YouTube trailer exists. Empty values mean
+no source is available. Match both IDs before using the result and ignore stale
+responses after selection changes. The runtime's `getTrailerSources()` wraps
+this request and resolves to empty arrays/strings on timeout or invalid game.
+
 `status` is `ready`, `empty`, or `error`. `error` is a user-facing message and is
 present only for `error`. A slow response can arrive after the selection
 changes: ignore it unless both `gameId` and `requestId` match the latest
@@ -304,6 +319,165 @@ document.documentElement.style.setProperty("--theme-scale", String(data.textScal
 Avoid fixed pixel heights for text containers. A larger scale must reflow, not
 clip.
 
+## Shared theme runtime (optional)
+
+Playnux ships a runtime that owns the parts every theme used to rewrite: the
+bridge envelope, controller and keyboard input, focus navigation, controller
+glyphs, the theme settings drawer, the on-screen keyboard, locale formatting,
+filtering and sorting, and preference persistence. A theme keeps its markup,
+layout, animation, and skin; it loads the runtime with two tags:
+
+```html
+<link rel="stylesheet" href="/theme-runtime/v1/playnux-theme.css">
+<script src="/theme-runtime/v1/playnux-theme.js"></script>
+```
+
+The path is versioned (`/v1/`) and only grows: a theme built against v1 keeps
+working when fields are added. The runtime is a classic script assigned to
+`window.PlaynuxTheme`; a sandboxed frame has an opaque origin, so a module
+script would be a cross-origin request. It is served by Playnux itself, next to
+the built-in interface, and the frame's CSP already allows it.
+
+The runtime is additive. Everything in *Browser API v1* stays normative and
+works without it; the runtime never replays or reorders host messages.
+
+```js
+const { bridge, input, nav, glyphs, data, settings, keyboard, ui, i18n } = window.PlaynuxTheme;
+```
+
+| Member | What it does |
+| --- | --- |
+| `bridge.connect(options)` | Validates inbound messages, publishes the state, and wraps `ready`, `action`, `request`, trailer-source requests, and preference messages. Options: `ownsBigPictureControls`, `onState`, `onPlugins`, `onActionResult`, `onPreferences`, `onOpen`. Returns `ready()`, `action(name, gameId, extra)`, `requestPlugins(gameId, requestId)`, `getTrailerSources(gameId, highQuality?)`, `state()`, `language()`, and `preferences`. |
+| `bridge.selectedGame(state, id)` | Looks a game up in the published snapshot. |
+| `input.readPad(bindings?)` | Snapshot of the first pad on the standard mapping, with a `0.55` stick dead zone. |
+| `input.createInput({ onAction, onRepeat, isActive })` | Merges pad and keyboard into one action stream with edge detection and key repeat. Actions: `left`, `right`, `up`, `down`, `accept`, `back`, `cancel`, `menu`, `view`, `options`, `leftShoulder`, `rightShoulder`, `leftTrigger`, `rightTrigger`, `leftStick`. Also `input.readPad`, `input.actionsOf`, `input.bindKeys`, `input.DEFAULT_KEYS`, `input.STANDARD_BINDINGS`. |
+| `nav.stepGrid(index, length, columns, direction)` | Pure row-major walk over a grid. `nav.gridColumns(node)` reads the resolved column count from CSS. |
+| `nav.moveFocus(nodes, delta, { wrap })`, `nav.focusFirst`, `nav.reveal`, `nav.stepRing`, `nav.isFirstRow`, `nav.isVisible`, `nav.visible`, `nav.focusWithin` | Focus helpers. |
+| `glyphs.setScheme("xbox" \| "playstation")`, `glyphs.render(node, items)`, `glyphs.fill(root)`, `glyphs.padIcon(button)`, `glyphs.shoulderIcon(side)`, `glyphs.keyboardIcon()`, `glyphs.scheme()` | Draws the face buttons, shoulders, and keyboard icon, and fills `[data-pn-icon]` placeholders. Colors come from `--pn-pad-*` tokens. |
+| `search.createSearch({ overlay, input, keyboard, games, filter, sort, results, onChange, onSubmit, onClose, onOpen, returnFocus })` | The whole Big Picture search flow: open, filter while typing, Enter hides only the keyboard and moves focus onto the cards in `results` so a controller can pick a game, Back steps out of the results and then closes and clears the query. `open`, `close`, `submit`, `isOpen`, `query`, `setQuery`, `results`, `handleAction`. |
+| `settings.createSettings({ root, rows, title, description, classes })` | Theme settings drawer from a row schema (`segmented`, `toggle`, `action`). Handles its own focus walk; `handleAction(action)` consumes a pad action while it is open. |
+| `keyboard.createKeyboard({ root, input, onChange, onSubmit })` | On-screen keyboard with shift/caps, caret keys, and pad hints. It spans `--pn-keyboard-width` (95% of the window by default), and the runtime's search panel matches it. |
+| `data.*` | `filterGames`, `sortGames`, `matchesFilter`, `primaryActionOf`, `primaryLabel`, `primaryDisabled`, `operationLabel`, `formatNumber`, `formatHours`, `formatLastPlayed`, `formatRelease`, `formatSize`, `artworkURL`, `artworkThumbnailURL`, `loadArtwork`, `setArtwork`, `initials`, `displayName`. |
+| `ui.createToast`, `ui.startClock` | Transient status line and the top-bar clock. |
+| `i18n.language()`, `i18n.locale()`, `i18n.t(key)` | The host language and the runtime's own small vocabulary. |
+
+`data.loadArtwork(image, source, role, onFailure?)` is the standard image
+loader for HTML themes. It calls the same underlying loader used by Playnux
+Dark, requests Playnux's optimized thumbnail for the artwork role, retries
+the original source if thumbnail generation or loading fails, then calls
+`onFailure` if the original also fails. Supported roles are
+`icon`, `cover`, `cover-hd`, `banner`, `banner-hd`, `big-banner`, `logo`,
+`logo-hd`, `carousel`, and `carousel-hd`. `data.artworkThumbnailURL(source,
+role)` returns the same optimized URL for themes that need to load the image
+into a CSS background or preload it themselves. Playnux stores generated
+thumbnails in its disk cache; the browser reuses those responses from its HTTP
+cache. Themes should keep layout, lazy-loading policy, transitions, and fallback
+appearance, but should not build their own thumbnail URL or retry logic.
+
+### Theme preferences
+
+A theme asks the host to store a small JSON object instead of keeping state in
+memory. The sandbox has no same-origin storage, so this is the only way a
+choice survives closing the window:
+
+```js
+const theme = bridge.connect({ onState: render });
+theme.preferences.set("controller", "playstation");
+const scheme = theme.preferences.get("controller", "xbox");
+theme.ready();
+```
+
+The runtime sends `{ type: "preferences", values }`; the Core stores one object
+per theme id and republishes it in every `state` message. Limits: 64 top-level
+keys, 16 KB of JSON, and 2 KB per string. Values are scalars or small arrays of
+scalars; a theme must not store artwork or a data URL (the avatar in the
+Steam-like theme stays in `sessionStorage`). A theme that never stored anything
+receives `{}`.
+
+Trailer playback is optional and belongs to the theme. Expose a user setting,
+persist it as a preference, and request sources only while enabled and while a
+game is visible. `getTrailerSources` returns
+`{ sources: string[], youtubeUrl: string }`: `sources` contains available
+direct provider URLs, and `youtubeUrl` is a Playnux-hosted loopback player for a
+validated YouTube trailer. Either may be empty. `highQuality` is optional and
+defaults to `false`. The host supplies sources; the theme owns playback,
+autoplay policy, stopping media on selection/surface/visibility changes, and
+fallback UI. Do not request or keep trailers for the whole library.
+
+This runtime example applies to any HTML theme. Add a toggle to the theme's
+settings drawer and request the current game's source only after the user
+enables it:
+
+```js
+const theme = bridge.connect({ onState: render });
+const trailersEnabled = () => theme.preferences.get("trailers", false) === true;
+
+const settings = runtime.settings.createSettings({
+  root: settingsRoot,
+  rows: () => [{
+    type: "toggle",
+    label: "Background trailers",
+    value: trailersEnabled(),
+    onChange(enabled) {
+      theme.preferences.set("trailers", enabled);
+      if (!enabled) stopTrailer();
+      else loadTrailerForVisibleGame();
+    },
+  }],
+});
+
+async function loadTrailerForVisibleGame() {
+  const game = selectedGame();
+  if (!trailersEnabled() || !game) return;
+  const { sources, youtubeUrl } = await theme.getTrailerSources(game.id, false);
+  if (!trailersEnabled() || selectedGame()?.id !== game.id) return;
+  // Prefer the validated local player when available; otherwise select a
+  // supported direct video URL. stopTrailer() pauses and releases old media.
+  startTrailer(youtubeUrl || chooseSupportedVideo(sources));
+}
+```
+
+`runtime` is `window.PlaynuxTheme`. Stop the active player when the setting is
+disabled, the selected game changes, the theme leaves its media screen, or the
+document becomes hidden.
+
+### Styling the runtime
+
+Every runtime element carries `pn-*` classes and lives in the
+`playnux-runtime` cascade layer, so an unlayered theme stylesheet always wins.
+The drawer and the keyboard also accept `classes` overrides, which is how an
+existing stylesheet keeps styling them. Tokens:
+
+```css
+:root {
+  --pn-pad-face: #14181f;
+  --pn-pad-accept: #52c41a;   /* also back, options, view */
+  --pn-accent: #66c0f4;
+  --pn-surface: rgba(12, 19, 26, .94);
+  --pn-surface-raised: #263543;
+  --pn-surface-hover: #2a475e;
+  --pn-border: rgba(255, 255, 255, .1);
+  --pn-text: #c7d5e0;
+  --pn-text-muted: #8f98a0;
+  --pn-radius: .25rem;
+  --pn-motion: .16s;
+  /* The keyboard and the search panel it sits in: 95% of the window is the
+     default everywhere. Change this token to resize both. */
+  --pn-keyboard-width: 95vw;
+  /* Keys fill the row; these two set their height and letter size. */
+  --pn-key-height: clamp(2.9rem, 5vw, 4rem);
+  --pn-key-font-size: clamp(1.1rem, 1.8vw, 1.5rem);
+}
+
+/* The runtime publishes the chosen scheme for scheme-specific colors. */
+:root[data-pad-scheme="playstation"] { --pn-pad-accept: #60a5fa; }
+```
+
+`templates/minimal-big-picture` is the smallest screen that uses this runtime:
+a cover grid, controller navigation, the hint bar, the search overlay, and the
+on-screen keyboard are all shared code. `templates/example-theme` adds the
+library views, details, plugin data, and the settings drawer on top of it.
+
 ## Fixed System screens
 
 Settings, Plugin Store, Installed, Add game, notifications, and Properties belong
@@ -347,15 +521,28 @@ action.
 | Launch, install, and uninstall flows | Yes — through actions; the host keeps confirmation and operation locking. |
 | Properties, Add game, Settings, Plugin Store, Installed, notifications | Yes — the native screens open. |
 | Compatibility values | Yes — the `gamePlugins` request returns the same blocks as the native screen. |
+| Trailer sources | Yes — `bridge.getTrailerSources(gameId, highQuality?)` returns available direct URLs and/or a validated local YouTube player URL. Themes control whether trailers are enabled and own playback and cleanup. |
 | Big Picture window and full-screen transition | Yes — the host controls it. |
 | Store sync, login, metadata enrichment, artwork picker | No — System screens. |
 | Launch options, Proton runner, command arguments | No — native Properties. |
 | Install/download progress stream | No — the API exposes `busy` and `operation`, not progress events. |
 | Library-level plugin fields and plugin settings | No — only game compatibility fields are public. |
 | Server-side search or paging for themes | No — themes receive the current snapshot and filter locally. |
-| Persistent theme storage | No — the sandbox has no same-origin storage; keep state in memory or use hash routes. |
+| Persistent theme storage | Yes — through the runtime's `preferences` message; the host stores one small object per theme. |
 | Native window controls beyond entering/exiting Big Picture | No. |
 | Direct Wails, Core, filesystem, or credential access | Never. |
+
+## Minimal examples
+
+| Template | Surface | What it is for |
+| --- | --- | --- |
+| [`../templates/minimal-theme`](../templates/minimal-theme/) | app | One HTML file on the raw bridge. The smallest thing that works. |
+| [`../templates/minimal-big-picture`](../templates/minimal-big-picture/) | big-picture | The minimum Big Picture: grid, controller navigation, hints, and search. |
+| [`../templates/example-theme`](../templates/example-theme/) | both | A complete theme: List, Grid, details, plugin data, and Settings drawer. |
+
+All three run in the development preview without being installed. Pass
+`?theme=<id>` for a library theme and `?big-picture=<id>` for a Big Picture
+one; the templates live in the SDK checkout that `make dev-view` reads.
 
 ## Development and packaging
 
@@ -366,6 +553,14 @@ not run real commands.
 Keep JavaScript inside the package. The theme frame loads through the `wails:`
 scheme and its CSP does not allow remote script hosts; `index.html`, modules,
 and relative assets must travel in the ZIP.
+
+The frame is a sandboxed document (`sandbox="allow-scripts"`, opaque origin), and
+the entry response sets `Content-Security-Policy: sandbox allow-scripts;
+default-src 'none'` plus same-package script/style, `https:` images and media,
+and local fonts. There is no `connect-src`, so `fetch`, `XMLHttpRequest`,
+WebSocket, and forms are blocked: a theme cannot call a web API directly. Remote
+images and media still load and are visible to their host, so keep every asset
+in the package when the theme must not contact other hosts.
 
 The package ZIP has `plugin.json` at its root and can be installed with
 **Settings → Plugins → Store → Install from file**. Themes are installed under

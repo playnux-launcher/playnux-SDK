@@ -1,9 +1,10 @@
 # Example theme
 
 A minimal, installable frontend built with plain HTML, CSS, and JavaScript. It is
-small on purpose: every message it exchanges with the host is visible in
-`theme.js`, so the [Playnux theme API](../../docs/THEMES.md) can be followed
-end to end.
+small on purpose: it shows the shortest path from a folder to a working theme,
+loads the shared theme runtime, and keeps only its own layout and skin in
+`theme.js` and `theme.css`. The [Playnux theme API](../../docs/THEMES.md) has the
+full contract.
 
 ## What it demonstrates
 
@@ -13,8 +14,10 @@ end to end.
 - **Artwork and game metadata.** It shows covers, backdrop, name, source,
   installation state, release year, playtime, genres, and the public
   description.
-- **Selection and local search.** Search filters the current library snapshot;
-  selection requests plugin data for that game.
+- **Selection and local search.** Search filters the current library snapshot,
+  Enter folds the keyboard away and moves focus onto the results, and closing
+  the search clears the query so the library is never left filtered behind it.
+  Selection requests plugin data for that game.
 - **Available actions only.** Play, Install, and Uninstall appear only when the
   host's `capabilities` allow them. Properties opens the native dialog. The
   header also opens the native Add game, Plugin Store, Installed, and Settings
@@ -30,6 +33,15 @@ end to end.
   different one for Big Picture. This theme supports `surface: "both"` and asks
   the host to enter or leave Big Picture; the host owns the native window and
   full screen.
+- **The shared runtime.** `index.html` loads
+  `/theme-runtime/v1/playnux-theme.js` and `.css` before the theme files. The
+  runtime handles the bridge handshake, controller and keyboard input, grid
+  navigation, controller glyphs, the settings drawer, the on-screen keyboard,
+  the search overlay, locale formatting, and filter/sort helpers. Big Picture
+  here is a cover grid with a hint bar, a search overlay, and a settings drawer —
+  all shared code, no per-theme implementation.
+- **Stored preferences.** The controller scheme and the hint switch are saved by
+  the host through the runtime, so they survive closing the app.
 
 ## Run it
 
@@ -74,8 +86,10 @@ A theme is a frontend, not a second Core. Store login and sync, metadata
 downloads, artwork editing, launch options, download progress, and the fixed
 System layouts remain inside native Playnux. The bridge exposes public game and
 compatibility data only; it never exposes filesystem paths, executables,
-arguments, credentials, Wails, or arbitrary plugin methods. Theme state is kept
-in memory because the isolated frame has no same-origin storage.
+arguments, credentials, Wails, or arbitrary plugin methods. The isolated frame has
+no same-origin storage: small preferences go through the runtime's `preferences`
+message (the host stores one JSON object per theme), and anything larger stays in
+memory or in `sessionStorage` for the frame's session.
 
 The host owns the fade in and out of Big Picture. This theme only sends
 `enterBigPicture`/`exitBigPicture` and reports `ready`; it does not resize, go

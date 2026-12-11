@@ -1,17 +1,20 @@
-// Example Theme is a small, plain-JavaScript Playnux theme. It only talks to
-// the versioned theme bridge; it never imports Wails or reaches into the host
-// DOM. Every visible value is inserted with textContent, because game names and
-// descriptions are untrusted text.
+// Example Theme is a small, plain-JavaScript Playnux theme. It talks to the
+// versioned theme bridge through the shared runtime, which owns the channel,
+// the ready handshake, controller/keyboard input, navigation, glyphs, the
+// settings drawer, the on-screen keyboard, formatting, and preferences. It
+// never imports Wails or reaches into the host DOM. Every visible value is
+// inserted with textContent, because game names and descriptions are untrusted
+// text.
 //
 // Page flow:
-//   1. send `ready` so the host reveals the frame;
+//   1. connect through the runtime and send `ready` so the host reveals the
+//      frame;
 //   2. receive `state` with the public library snapshot;
 //   3. render List/Grid and Big Picture from that snapshot;
 //   4. send validated `action` messages for launch, install, favorite, and the
 //      native screens;
 //   5. request plugin data for the selected game only.
-const channel = "playnux:theme";
-const version = 1;
+const runtime = window.PlaynuxTheme;
 const byId = (id) => document.getElementById(id);
 
 const gamesNode = byId("games");
@@ -32,10 +35,17 @@ let plugin = { gameId: "", requestId: "", status: "idle", blocks: [], error: "" 
 let requestSequence = 0;
 let statusTimer = 0;
 
-// Every message carries the channel and the contract version. The host ignores
-// a message that does not match, so a future v2 cannot be handled by accident.
+let theme = null; // assigned by the connect call at the end of this file
+
+// The runtime wraps the envelope: channel, version, and the ready handshake.
 function send(type, data = {}) {
-  parent.postMessage({ channel, version, type, ...data }, "*");
+  if (!theme) return;
+  if (type === "action") {
+    const { action: name, gameId, ...extra } = data;
+    theme.action(name, gameId, extra);
+    return;
+  }
+  if (type === "request") theme.requestPlugins(data.gameId, data.requestId);
 }
 
 // Actions are requests, not commands. The host re-validates the game state and
@@ -72,7 +82,7 @@ function button(text, className, onClick) {
   return node;
 }
 
-function artwork(source, fallbackText, className = "") {
+function artwork(source, fallbackText, className = "", role = "cover") {
   if (!source) {
     const fallback = document.createElement("div");
     fallback.className = `game-fallback ${className}`.trim();
@@ -80,16 +90,15 @@ function artwork(source, fallbackText, className = "") {
     return fallback;
   }
   const image = document.createElement("img");
-  image.src = source;
   image.alt = "";
   image.loading = "lazy";
   image.decoding = "async";
-  image.addEventListener("error", () => {
+  runtime.data.loadArtwork(image, source, role, () => {
     const fallback = document.createElement("div");
     fallback.className = `game-fallback ${className}`.trim();
     fallback.textContent = fallbackText;
-    image.replaceWith(fallback);
-  }, { once: true });
+    if (image.isConnected) image.replaceWith(fallback);
+  });
   return image;
 }
 
@@ -390,7 +399,10 @@ function renderDetails() {
 function render() {
   const bigPicture = state.surface === "big-picture";
   document.body.classList.toggle("big-picture", bigPicture);
-  document.documentElement.style.fontSize = `${(state.textScale || 1) * 100}%`;
+  // The runtime applies the text scale; the theme only switches surfaces.
+  bpNode.hidden = !bigPicture;
+  const shell = document.querySelector("main");
+  if (shell) shell.hidden = bigPicture;
   titleNode.textContent = bigPicture ? "Big Picture" : "Example Theme";
   document.title = bigPicture ? "Example Theme — Big Picture" : "Example Theme";
   bigPictureNode.textContent = bigPicture ? "Exit Big Picture" : "Big Picture";
@@ -400,6 +412,7 @@ function render() {
   byId("add-game").hidden = bigPicture;
   renderGames();
   renderDetails();
+  if (bigPicture) renderBigPicture();
 }
 
 function selectGame(id) {
@@ -464,13 +477,175 @@ function applyPlugins(data) {
   renderDetails();
 }
 
-// Accept messages only from the parent frame, on the same channel and version.
-// A response that arrives after the selection changed is discarded by the
-// gameId/requestId check inside applyPlugins.
-window.addEventListener("message", ({ source, data }) => {
-  if (source !== parent || data?.channel !== channel || data.version !== version) return;
-  if (data.type === "state") applyState(data);
-  else if (data.type === "plugins") applyPlugins(data);
+// Big Picture -----------------------------------------------------------------
+//
+// The runtime supplies the controller/keyboard stream, the glyphs, the drawer,
+// and the on-screen keyboard. This screen only decides where focus goes.
+
+const bpNode = byId("bp");
+const bpGames = byId("bp-games");
+const bpHints = byId("bp-hints");
+const bpOverlay = byId("bp-search-overlay");
+const bpInput = byId("bp-input");
+
+const controllerScheme = () => {
+  const value = theme ? theme.preferences.get("controller", "xbox") : "xbox";
+  return value === "playstation" ? "playstation" : "xbox";
+};
+const hintsVisible = () => (theme ? theme.preferences.get("hints", true) !== false : true);
+
+const settings = runtime.settings.createSettings({
+  root: byId("bp-settings-panel"),
+  title: "Theme controls",
+  description: "Choose the symbols shown in the navigation hints.",
+  rows: () => [
+    {
+      type: "segmented",
+      label: "Controls",
+      icon: '<path d="M6.5 8h11l3 4v5h-4l-2-2h-5l-2 2h-4v-5l3-4Z"/>',
+      value: controllerScheme(),
+      choices: [
+        { value: "xbox", label: "Xbox", note: "A · B · X · Y" },
+        { value: "playstation", label: "PlayStation", note: "× · ○ · □ · △" },
+      ],
+      onChange(value) {
+        theme.preferences.set("controller", value);
+        runtime.glyphs.setScheme(value);
+        renderHints();
+      },
+    },
+    {
+      type: "toggle",
+      label: "Show navigation hints",
+      icon: '<path d="M4 6h16v12H4z"/><path d="m10 9 5 3-5 3V9Z"/>',
+      value: hintsVisible(),
+      onChange(value) {
+        theme.preferences.set("hints", value);
+        renderHints();
+      },
+    },
+    {
+      type: "action",
+      label: "Playnux settings",
+      icon: '<circle cx="12" cy="12" r="4"/><path d="M12 3v2m0 14v2M3 12h2m14 0h2"/>',
+      onClick: () => action("settings"),
+    },
+    {
+      type: "action",
+      label: "Exit Big Picture",
+      icon: '<path d="M12 3v9m-5.2-6a8 8 0 1 0 10.4 0"/>',
+      onClick: () => action("exitBigPicture"),
+    },
+  ],
+});
+
+const keyboard = runtime.keyboard.createKeyboard({
+  root: byId("bp-keyboard"),
+  input: bpInput,
+  // The search controller owns the query and the results; the keyboard only
+  // types into the field, and Enter folds the keys away without closing the
+  // search.
+  onChange() {
+    renderBigPicture();
+  },
+  onSubmit() {
+    bpSearch.submit();
+  },
+});
+
+// The runtime owns the whole search flow: the query lives only while the
+// overlay is open, Enter hides the keys and keeps the results, and closing the
+// overlay clears the filter behind it.
+const bpSearch = runtime.search.createSearch({
+  overlay: bpOverlay,
+  input: bpInput,
+  keyboard,
+  games: () => state.games,
+  sort: "name",
+  // Enter hands the pad to these cards: the results stay under the query.
+  results: () => byId("bp-games"),
+  onChange() {
+    renderBigPicture();
+  },
+  returnFocus: () => byId("bp-search"),
+});
+
+function bpGamesList() {
+  return bpSearch.results();
+}
+
+function renderHints() {
+  bpHints.hidden = !hintsVisible();
+  runtime.glyphs.render(bpHints, [
+    { button: "accept", label: "Select" },
+    { button: "back", label: "Back" },
+    { button: "options", label: "Settings" },
+    { button: "view", label: "Search" },
+  ]);
+}
+
+function renderBigPicture() {
+  bpGames.replaceChildren(...bpGamesList().map((game) => {
+    const card = button("", "bp-card", () => selectGame(game.id));
+    card.dataset.id = game.id;
+    card.setAttribute("aria-pressed", String(game.id === selectedId));
+    card.title = game.name;
+    card.append(artwork(game.cover, runtime.data.initials(game.name), "card-art"));
+    const name = document.createElement("span");
+    name.textContent = game.name;
+    card.append(name);
+    return card;
+  }));
+  renderHints();
+}
+
+function focusBpCard() {
+  const card = bpGames.querySelector(`[data-id="${CSS.escape(selectedId)}"]`);
+  card?.focus({ preventScroll: true });
+  runtime.nav.reveal(card, "center");
+}
+
+function stepBp(direction) {
+  const list = bpGamesList();
+  const index = list.findIndex((game) => game.id === selectedId);
+  const next = runtime.nav.stepGrid(index, list.length, runtime.nav.gridColumns(bpGames), direction);
+  if (next < 0) return;
+  if (list[next].id !== selectedId) selectGame(list[next].id);
+  requestAnimationFrame(focusBpCard);
+}
+
+function handleBpAction(name) {
+  if (settings.isOpen()) {
+    settings.handleAction(name);
+    return;
+  }
+  if (bpSearch.isOpen()) {
+    bpSearch.handleAction(name);
+    return;
+  }
+  if (name === "menu" || name === "options") {
+    settings.open();
+    return;
+  }
+  if (name === "cancel" || name === "back") {
+    if (state.surface === "big-picture") action("exitBigPicture");
+    return;
+  }
+  if (name === "view") {
+    bpSearch.open();
+    return;
+  }
+  if (name === "accept") {
+    focusBpCard();
+    return;
+  }
+  if (name === "left" || name === "right" || name === "up" || name === "down") stepBp(name);
+}
+
+runtime.input.createInput({
+  isActive: () => state.surface === "big-picture",
+  onAction: handleBpAction,
+  onRepeat: handleBpAction,
 });
 
 byId("view-grid").addEventListener("click", () => { view = "grid"; render(); });
@@ -482,6 +657,9 @@ byId("open-settings").addEventListener("click", () => action("settings"));
 bigPictureNode.addEventListener("click", () => {
   send("action", { action: state.surface === "big-picture" ? "exitBigPicture" : "enterBigPicture" });
 });
+byId("bp-search").addEventListener("click", () => bpSearch.open());
+byId("bp-settings").addEventListener("click", () => settings.open());
+
 searchNode.addEventListener("input", () => {
   query = searchNode.value;
   renderGames();
@@ -495,14 +673,13 @@ searchNode.addEventListener("keydown", (event) => {
   }
 });
 
+// Big Picture reads the controller and the keyboard through the runtime, so
+// this handler only serves the library view.
 document.addEventListener("keydown", (event) => {
   const target = event.target;
   if (target instanceof HTMLElement && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)) return;
-  if (event.key === "Escape" && state.surface === "big-picture") {
-    send("action", { action: "exitBigPicture" });
-    return;
-  }
-  if (event.key === "/" && state.surface !== "big-picture") {
+  if (state.surface === "big-picture") return;
+  if (event.key === "/") {
     event.preventDefault();
     searchNode.focus();
     return;
@@ -516,6 +693,24 @@ document.addEventListener("keydown", (event) => {
   selectGame(visible[(current + step + visible.length) % visible.length].id);
 });
 
+// The host is the source of truth. The runtime filters messages by channel,
+// version, and frame; a response for a previous selection is discarded by the
+// gameId/requestId check inside applyPlugins.
+theme = runtime.bridge.connect({
+  // Big Picture provides its own Settings and Exit actions in the drawer.
+  ownsBigPictureControls: true,
+  onState: applyState,
+  onPlugins: applyPlugins,
+  onActionResult(result) {
+    if (result.action !== "favorite" || result.ok) return;
+    notice(result.error || "Could not update favorite status.");
+  },
+  onPreferences() {
+    runtime.glyphs.setScheme(controllerScheme());
+    renderHints();
+  },
+});
+
 // The host waits for this message before revealing the frame. All listeners are
 // attached above, so no first state message can be lost.
-send("ready");
+theme.ready();
