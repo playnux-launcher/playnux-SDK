@@ -109,7 +109,7 @@ Every native plugin is `package main`, exports `NewPlugin() pluginapi.Plugin`,
 and is compiled as a Go plugin:
 
 ```bash
-go build -tags 'gtk3,production' -buildmode=plugin -o plugin.so .
+go build -trimpath -tags 'gtk3,production' -buildmode=plugin -o plugin.so .
 ```
 
 Go's `plugin.Open` is not a stable cross-compiler ABI. For an installed plugin to
@@ -121,8 +121,8 @@ load, it must use:
 - the same `go` directive as the app module, because it selects `DefaultGODEBUG`
   defaults that participate in the package hash;
 - the same build tags and flags;
-- the same physical checkout path for the Core, or an identical `-trimpath` on
-  both builds.
+- matching `-trimpath` settings on both builds. Official app and plugin builds
+  use `-trimpath` so their separate CI checkout paths do not affect package hashes.
 
 When those differ, `plugin.Open` fails with a package-hash or “different version
 of package” error. The plugin is loaded into the process and cannot be unloaded:
