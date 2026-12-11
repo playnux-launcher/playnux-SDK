@@ -59,7 +59,7 @@ persistence: the plugin does not open the database or write a file.
 - **A store** returns `[]*models.Game` from `FetchLibrary` and the exact launch,
   install, and uninstall commands. Keep HTTP clients and the current access token
   in the provider; return an error for an unknown or invalid game. See
-  [`stores/`](../../../Playnux-Plugins/stores/) for complete providers.
+  [`stores/`](https://github.com/playnux-launcher/playnux-plugins/tree/main/stores) for complete providers.
 - **A metadata source** implements `MetadataPlugin` instead: `Fields()` lists the
   fixed columns it may fill, and `Lookup(ctx, name)` returns only those values.
   Use `pluginapi.ErrMetadataNotFound` for a normal miss.

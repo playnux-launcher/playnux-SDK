@@ -57,7 +57,7 @@ packaging.
    sha256sum my-plugin-1.0.0.zip
    ```
 
-## 4. Open the PR in Playnux-Catalog
+## 4. Open the PR in [Playnux-Catalog](https://github.com/playnux-launcher/playnux-catalog)
 
 Add the entry to `registry.json`:
 

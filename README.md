@@ -3,11 +3,11 @@
 Contracts, runnable examples, and packaging for Playnux plugins and themes. This
 repository is **not** the catalog and does **not** install anything by itself.
 
-- **Playnux**: the application and the stable plugin API (`github.com/playnux/core`).
-- **Playnux-Catalog**: the central `registry.json` plus the CI that validates
+- [**Playnux**](https://github.com/playnux-launcher/Playnux): the application and the stable plugin API (`github.com/playnux/core`).
+- [**Playnux-Catalog**](https://github.com/playnux-launcher/playnux-catalog): the central `registry.json` plus the CI that validates
   versions and SHA-256 hashes.
-- **Playnux-Plugins**: the larger collection of official plugins, split by domain.
-- **Playnux-SDK** (here): documentation, small complete examples, and `make pack`.
+- [**Playnux-Plugins**](https://github.com/playnux-launcher/playnux-plugins): the larger collection of official plugins, split by domain.
+- [**Playnux-SDK**](https://github.com/playnux-launcher/playnux-SDK) (here): documentation, small complete examples, and `make pack`.
 
 ## What a plugin is
 
