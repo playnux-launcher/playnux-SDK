@@ -17,7 +17,7 @@ full contract.
 - **Selection and local search.** Search filters the current library snapshot,
   Enter folds the keyboard away and moves focus onto the results, and closing
   the search clears the query so the library is never left filtered behind it.
-  Selection requests plugin data for that game.
+  Selection requests the complete game data view for that game.
 - **Available actions only.** Play, Install, and Uninstall appear only when the
   host's `capabilities` allow them. Properties opens the native dialog. The
   header also opens the native Add game, Plugin Store, Installed, and Settings
@@ -26,15 +26,15 @@ full contract.
   actions are disabled and the affected button shows its operation. The host
   still asks for uninstall confirmation and reports errors in Notifications.
 - **Plugin data.** The side panel shows a generic text/boolean field and a
-  structured `json` value with selected keys plus a raw JSON view. It handles
-  loading, no plugin data, plugin errors, request failures, and a response that
-  arrives after another game was selected.
+  structured `json` value with selected keys plus a raw JSON view. It reads
+  each namespace's field definitions and values, and handles loading, empty
+  results, request failures, and late responses for an older selection.
 - **Big Picture independently.** A theme can be selected for the library and a
   different one for Big Picture. This theme supports `surface: "both"` and asks
   the host to enter or leave Big Picture; the host owns the native window and
   full screen.
 - **The shared runtime.** `index.html` loads
-  `/theme-runtime/v1/playnux-theme.js` and `.css` before the theme files. The
+  `/theme-runtime/v2/playnux-theme.js` and `.css` before the theme files. The
   runtime handles the bridge handshake, controller and keyboard input, grid
   navigation, controller glyphs, the settings drawer, the on-screen keyboard,
   the search overlay, locale formatting, and filter/sort helpers. Big Picture
@@ -56,8 +56,7 @@ and fake plugins. Actions never start a real game or installer.
 
 The preview includes an installed Steam game with plugin data, an installable
 GOG game with a generic field, a Linux game without install/uninstall
-capabilities, a game with no plugin data, a plugin error, and a delayed plugin
-response.
+capabilities, a game with no plugin data, and a delayed game-data response.
 
 ## Install it
 

@@ -1,9 +1,9 @@
 {
-  "apiVersion": 1,
+  "apiVersion": 2,
   "id": "metadata-example",
   "name": "Metadata Example",
-  "version": "1.1.0",
-  "description": "Offline demo metadata source for trying the plugin flow.",
+  "version": "1.2.0",
+  "description": "Offline demo source that enriches standard game data.",
   "kind": "metadata",
   "capabilities": [
     "info"

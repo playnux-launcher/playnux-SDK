@@ -8,9 +8,9 @@ frontend assets and README. Copy one folder to its own module, edit it, run
 | Folder | Category | Shows |
 | --- | --- | --- |
 | [`example-store/`](example-store/) | `store` | local demo library, capabilities, launch/install/uninstall commands executed by the Core, and clear errors |
-| [`example-metadata/`](example-metadata/) | `metadata` | offline lookup by name, declared fields, not-found handling, and no credentials |
-| [`example-misc/`](example-misc/) | `utility` | compatibility fields: one simple `text` and one structured `json` rendered by the active theme |
-| [`example-connection/`](example-connection/) | `utility` | settings, brokered filesystem access, compatibility fields, and the complete plugin-to-Core lifecycle |
+| [`example-metadata/`](example-metadata/) | `metadata` | offline game-data enrichment by title with no automatic expiry |
+| [`example-misc/`](example-misc/) | `utility` | dynamic compatibility fields stored in the plugin namespace with a one-day expiry |
+| [`example-connection/`](example-connection/) | `utility` | settings, brokered filesystem access, game-data reads/writes, expiration, and the complete plugin-to-Core lifecycle |
 | [`example-theme/`](example-theme/) | `theme` | A complete List, Grid, and Big Picture interface on the public theme API |
 | [`minimal-theme/`](minimal-theme/) | `theme` | The smallest complete theme: one HTML file on the raw bridge, no runtime |
 | [`minimal-big-picture/`](minimal-big-picture/) | `theme` | The minimum Big Picture: cover grid, controller navigation, hints, and search |
@@ -27,14 +27,16 @@ frontend assets and README. Copy one folder to its own module, edit it, run
   - store: `store.StoreProvider` (with required `InstallCommand`/
     `UninstallCommand`) and optional capabilities such as `LocalLibrary`,
     `EmulationLibrary`, `InstalledImporter`, `WebAuthenticator`;
-  - metadata: `pluginapi.MetadataPlugin` (+ `ArtworkPicker`);
-  - compatibility: `pluginapi.CompatibilityPlugin` (a utility can implement it too);
+  - game data: `pluginapi.GameDataAPIConsumer` receives `GameDataAPI`; implement
+    `GameDataRefresher` when the plugin can refresh its data;
+  - artwork: `pluginapi.ArtworkAPI` handles downloads and shared candidate selection;
   - utility: `pluginapi.Plugin` plus the capabilities it declares.
 - Declare typed settings fields (`text`, `password`, `number`, `range`,
   `boolean`, `select`, `path`, `textarea`). The theme renders the controls; the
   plugin never sends HTML.
-- Declare `slots` and `fields` for the details screen. If the theme does not know
-  the slot, the Core appends the content to the end of the description.
+- Declare `slots` and `fields` for the details screen. `fields` describes the
+  plugin data the UI can render; write values through `GameDataAPI`. If the theme
+  does not know the slot, the Core appends the content to the end of the description.
 - Make HTTPS requests to the store/source API with a timeout.
 - Provide the exact install and uninstall commands for games; the Core executes
   them and records the result.
@@ -46,8 +48,8 @@ frontend assets and README. Copy one folder to its own module, edit it, run
 - Receive or store a refresh token. The Core refreshes OAuth and provides only the
   access token; secrets are encrypted and never return to the UI.
 - Inject HTML, global CSS, or JavaScript into the Playnux interface.
-- Modify the database, another plugin's settings, or files outside its data
-  directory.
+- Open or modify the database directly, change another plugin's settings, or
+  access files except through the Core's filesystem interface.
 - Download and run binaries on its own, ignore the catalog SHA-256, or self-update.
 - Declare a capability it does not use to gain extra access.
 - Reuse another project's `id` or publish the same version with another hash.
@@ -78,9 +80,11 @@ the manifest before registering. If the two diverge, the package is invalid.
 2. `GetPlugins()` returns the manifests; the frontend builds navigation and the
    form.
 3. `secret` fields are stored encrypted. When reopened, the UI receives an empty
-   value and the Core injects the real value only into the plugin's
-   `WithSettings`.
-4. Slots known to the theme are filled; the rest use the fallback.
+   value and the Core injects the real value only into the configured plugin's
+   `WithSettings` copy.
+4. The Core injects `GameDataAPI` into plugins that implement
+   `GameDataAPIConsumer`; plugins read and write through that interface.
+5. Slots known to the theme are filled; the rest use the fallback.
 
 ## Publishing with GitHub Actions
 

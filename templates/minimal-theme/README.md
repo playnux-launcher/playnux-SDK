@@ -12,7 +12,7 @@ CSS and JavaScript inline, which the theme CSP allows.
 | --- | --- |
 | `plugin.json` with `kind: "theme"` and `entry` | `plugin.json` |
 | Send `ready` after attaching the listener | end of the script |
-| Accept only `channel: "playnux:theme"`, `version: 1`, `source === parent` | message listener |
+| Accept only `channel: "playnux:theme"`, `version: 2`, `source === parent` | message listener |
 | Render the public game snapshot | `render(games)` |
 | Send a validated `launch` or `install` action | `primaryAction(game)` |
 | Insert untrusted text with `textContent` | `render(games)` |

@@ -1,23 +1,5 @@
-// Command connection-example teaches how a Playnux plugin talks to the Core.
-//
-// It is a real plugin, not a mock: build it, install it, open a game, and its
-// two compatibility fields appear. The logic is intentionally small so the
-// connection is the interesting part.
-//
-// Where the logic goes:
-//
-//   - Manifest declares identity, capabilities, settings, slots, and fields.
-//   - WithSettings receives the values the user saved. The Core decrypted any
-//     secret before calling it; this plugin never reads the vault.
-//   - Configured says whether the plugin can answer. The Core skips a plugin
-//     that returns false.
-//   - Lookup returns one value per declared field for one game.
-//   - SetFileSystem is an optional hook. The Core calls it only for plugins that
-//     declared the `filesystem` capability; the plugin then requests searches
-//     and reads instead of touching the disk directly.
-//
-// What the plugin does NOT do: it does not open the window, write the database,
-// inject HTML, run processes, or store credentials. Those belong to the Core.
+// Command connection-example teaches how a plugin talks to the Core's game
+// data and filesystem APIs.
 package main
 
 import (
@@ -27,20 +9,20 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
-	"github.com/playnux/core/pluginapi"
+	"github.com/playnux/core/plugins/api"
 )
 
 const (
 	pluginID      = "connection-example"
 	pluginName    = "Connection Example"
-	pluginVersion = "1.0.0"
+	pluginVersion = "1.1.0"
 )
 
-// Plugin holds only request-scoped state. `WithSettings` returns a copy, so a
-// second configured instance never mutates the one the Core already holds.
 type Plugin struct {
 	files         pluginapi.FileSystem
+	gameData      pluginapi.GameDataAPI
 	profileFolder string
 	label         string
 	showSource    bool
@@ -48,130 +30,85 @@ type Plugin struct {
 
 var (
 	_ pluginapi.Plugin              = (*Plugin)(nil)
-	_ pluginapi.CompatibilityPlugin = (*Plugin)(nil)
+	_ pluginapi.ConfigurablePlugin  = (*Plugin)(nil)
+	_ pluginapi.GameDataAPIConsumer = (*Plugin)(nil)
+	_ pluginapi.GameDataRefresher   = (*Plugin)(nil)
 )
 
-// NewPlugin is the only symbol the loader calls. Its signature is fixed:
-// no arguments, returns pluginapi.Plugin.
-func NewPlugin() pluginapi.Plugin {
-	return &Plugin{}
-}
+func NewPlugin() pluginapi.Plugin { return &Plugin{} }
 
-// SetFileSystem is an optional hook. The Core calls it after loading only when
-// the manifest declares `filesystem`. Keeping the interface here is how a plugin
-// asks the Core for disk access without importing os.
-func (p *Plugin) SetFileSystem(files pluginapi.FileSystem) {
-	p.files = files
-}
+func (p *Plugin) SetFileSystem(files pluginapi.FileSystem) { p.files = files }
+func (p *Plugin) SetGameDataAPI(api pluginapi.GameDataAPI) { p.gameData = api }
 
 func (p *Plugin) Manifest() pluginapi.Manifest {
 	return pluginapi.Manifest{
-		APIVersion:  pluginapi.SupportedAPIVersion,
-		ID:          pluginID,
-		Name:        pluginName,
-		Version:     pluginVersion,
-		Description: "Demonstrates settings, a filesystem request, and public compatibility fields.",
+		APIVersion: pluginapi.SupportedAPIVersion,
+		ID:         pluginID, Name: pluginName, Version: pluginVersion,
+		Description: "Demonstrates settings, Core game-data storage, and brokered filesystem access.",
 		Kind:        pluginapi.KindUtility,
 		Capabilities: []pluginapi.Capability{
 			pluginapi.CapabilityCompatibility,
 			pluginapi.CapabilityFileSystem,
 		},
 		Settings: []pluginapi.SettingField{
-			{
-				Key:         "profile_folder",
-				Label:       "Profile folder",
-				Type:        pluginapi.SettingPath,
-				Placeholder: "/home/me/.config/my-store",
-				Help:        "The Core lists this folder for the plugin; the plugin never reads the disk itself.",
-			},
-			{
-				Key:     "label",
-				Label:   "Status label",
-				Type:    pluginapi.SettingText,
-				Default: "Connected",
-				Help:    "A plain setting rendered by the Core's settings screen.",
-			},
-			{
-				Key:     "show_source",
-				Label:   "Include the game source in the report",
-				Type:    pluginapi.SettingBoolean,
-				Default: "true",
-			},
+			{Key: "profile_folder", Label: "Profile folder", Type: pluginapi.SettingPath,
+				Placeholder: "/home/me/.config/my-store", Help: "The Core lists this folder for the plugin."},
+			{Key: "label", Label: "Status label", Type: pluginapi.SettingText, Default: "Connected"},
+			{Key: "show_source", Label: "Include the game source in the report", Type: pluginapi.SettingBoolean, Default: "true"},
 		},
-		Slots: []pluginapi.Slot{
-			{ID: "compatibility", Label: "Compatibility", Priority: 10},
-		},
+		Slots: []pluginapi.Slot{{ID: "compatibility", Label: "Compatibility", Priority: 10}},
 		DataFields: []pluginapi.PluginDataField{
-			{
-				Key:      "connection_status",
-				Entity:   pluginapi.EntityGame,
-				Label:    "Connection",
-				Type:     pluginapi.ValueText,
-				Slot:     "compatibility",
-				Priority: 10,
-			},
-			{
-				Key:      "connection_report",
-				Entity:   pluginapi.EntityGame,
-				Label:    "Connection report",
-				Type:     pluginapi.ValueJSON,
-				Slot:     "compatibility",
-				Priority: 20,
-			},
+			{Key: "connection_status", Entity: pluginapi.EntityGame, Label: "Connection", Type: pluginapi.ValueText, Slot: "compatibility", Priority: 10},
+			{Key: "connection_report", Entity: pluginapi.EntityGame, Label: "Connection report", Type: pluginapi.ValueJSON, Slot: "compatibility", Priority: 20},
 		},
 	}
 }
 
-// WithSettings receives values resolved by the Core. Secret fields arrive
-// decrypted; this example has none. Return a copy instead of mutating p.
-func (p *Plugin) WithSettings(values map[string]string) pluginapi.CompatibilityPlugin {
+func (p *Plugin) WithSettings(values map[string]string) pluginapi.Plugin {
 	return &Plugin{
-		files:         p.files,
-		profileFolder: strings.TrimSpace(values["profile_folder"]),
-		label:         strings.TrimSpace(values["label"]),
-		showSource:    values["show_source"] != "false",
+		files: p.files, profileFolder: strings.TrimSpace(values["profile_folder"]),
+		label: strings.TrimSpace(values["label"]), showSource: values["show_source"] != "false",
 	}
 }
 
-// Configured tells the Core whether Lookup can answer. This example needs no
-// credential: every setting has a usable default, so the plugin is ready as soon
-// as it loads. A key-based plugin would return `p.apiKey != ""` here, so the UI
-// can show "not configured" instead of waiting for a lookup that cannot succeed.
-func (p *Plugin) Configured() bool {
-	return true
-}
+func (p *Plugin) Configured() bool { return true }
 
-// Lookup returns only the declared keys. The Core ignores anything else, so a
-// typo becomes a missing value instead of a broken screen. Returning nil with no
-// error means "this plugin does not apply to this game".
-func (p *Plugin) Lookup(ctx context.Context, game pluginapi.GameRef) (map[string]any, error) {
+// RefreshGameData writes this plugin's dynamic values. Its one-hour expiry is
+// managed by the Core, which calls this method when the namespace expires.
+func (p *Plugin) RefreshGameData(ctx context.Context, gameID string) error {
 	if err := ctx.Err(); err != nil {
-		return nil, err
+		return err
 	}
-
-	// `configured` mirrors Configured() so the report and the Core agree on what
-	// "ready to answer" means.
-	report := map[string]any{
-		"game":       game.Name,
-		"configured": p.Configured(),
+	if p.gameData == nil {
+		return fmt.Errorf("connection-example: game data API is not configured")
 	}
+	view, err := p.gameData.GetGameData(ctx, gameID)
+	if err != nil {
+		return err
+	}
+	var name, storeGameID, source string
+	decode := func(key string, target any) {
+		if raw := view.Game[key]; len(raw) > 0 {
+			_ = json.Unmarshal(raw, target)
+		}
+	}
+	decode("name", &name)
+	decode("game_id", &storeGameID)
+	decode("plugin_id", &source)
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return fmt.Errorf("connection-example: game has no name")
+	}
+	report := map[string]any{"game": name, "game_id": storeGameID, "configured": p.Configured()}
 	if p.showSource {
-		report["source"] = game.PluginID
+		report["source"] = source
 	}
-
-	// Ask the Core for files instead of opening the folder. The Core applies
-	// depth and result limits; the plugin receives only what it requested.
 	if p.profileFolder != "" && p.files != nil {
 		files, err := p.files.Search(ctx, pluginapi.SearchRequest{
-			Roots:      []string{p.profileFolder},
-			Extensions: []string{".json"},
-			MaxDepth:   2,
-			Limit:      5,
+			Roots: []string{p.profileFolder}, Extensions: []string{".json"}, MaxDepth: 2, Limit: 5,
 		})
 		if err != nil {
-			// A failure becomes an error block for this game only; other
-			// compatibility plugins still load.
-			return nil, fmt.Errorf("search profile folder: %w", err)
+			return fmt.Errorf("search profile folder: %w", err)
 		}
 		names := make([]string, 0, len(files))
 		for _, file := range files {
@@ -179,21 +116,25 @@ func (p *Plugin) Lookup(ctx context.Context, game pluginapi.GameRef) (map[string
 		}
 		report["profile_files"] = names
 	}
-
-	status := p.label
-	if status == "" {
-		status = "Connected"
+	label := p.label
+	if label == "" {
+		label = "Connected"
 	}
-	return map[string]any{
-		"connection_status": status,
+	fields := map[string]json.RawMessage{}
+	for key, value := range map[string]any{
+		"connection_status": label,
 		"connection_report": report,
-	}, nil
+	} {
+		encoded, err := json.Marshal(value)
+		if err != nil {
+			return fmt.Errorf("encode %s: %w", key, err)
+		}
+		fields[key] = encoded
+	}
+	expires := time.Now().UTC().Add(time.Hour)
+	return p.gameData.AddGameData(ctx, gameID, pluginapi.GameDataUpdate{Fields: fields, ExpiresAt: &expires})
 }
 
-// main is not called when Playnux loads the .so. It keeps the example
-// inspectable and gives a clear message when run directly.
-//
-//	go run . --manifest
 func main() {
 	if len(os.Args) == 2 && os.Args[1] == "--manifest" {
 		encoder := json.NewEncoder(os.Stdout)

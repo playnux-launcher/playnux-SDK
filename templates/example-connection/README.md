@@ -1,30 +1,27 @@
 # Connection example
 
-A small, installable plugin that shows the complete link between a plugin and
-the Playnux Core: manifest, settings, a filesystem request, and public values
-rendered on a game's details screen.
+A small installable plugin showing how a configured plugin connects to the Core:
+manifest, saved settings, filesystem requests, game-data reads and writes, and
+scheduled refresh of dynamic values.
 
-It is a real plugin. Build it, install it, open any game, and the
-**Compatibility** section shows a **Connection** field and a structured
-**Connection report**. Change the settings and open the game again to see the
-report change.
+It writes two fields to its own plugin namespace. `connection_status` is a text
+value and `connection_report` is structured JSON; both are declared in the
+manifest and rendered in the game's details UI. The snapshot expires after one
+hour. The Core stores it and calls `RefreshGameData` when it becomes due.
 
 ## Files
 
 | File | Purpose |
 | --- | --- |
-| `main.go` | The plugin: `NewPlugin`, `Manifest`, settings, `Lookup`, and the optional `SetFileSystem` hook. |
-| `plugin.json` | The same manifest in the package format the Core reads before opening the `.so`. |
+| `main.go` | Plugin implementation and optional Core API hooks. |
+| `plugin.json` | The matching manifest read before the Core opens the `.so`. |
 
 ## Build and install
 
 From this folder:
 
 ```bash
-# Inspect the manifest without building a .so.
 go run . --manifest
-
-# Build the package.
 mkdir -p dist/connection-example
 go build -tags 'gtk3,production' -buildmode=plugin \
   -o dist/connection-example/plugin.so .
@@ -33,44 +30,49 @@ cp plugin.json dist/connection-example/plugin.json
 
 Restart Playnux, install the folder (or a ZIP with those two files) from
 **Settings → Plugins → Install from file**, then enable the plugin and set
-**Profile folder** to any folder with JSON files. The Core lists those files for
-the plugin; the plugin never opens the disk itself.
+**Profile folder** to a folder with JSON files. The Core lists matching files;
+the plugin does not open the disk itself.
 
-## The communication path
+## Startup and refresh flow
 
 ```text
-Playnux starts
-  └─ loads plugin.so
-      └─ calls NewPlugin()                 -> *Plugin
-      └─ reads Manifest()                  -> validates identity and UI fields
-      └─ calls SetFileSystem(fs)           -> optional, only with `filesystem`
-      └─ calls WithSettings(values)        -> returns a configured copy
-      └─ calls Configured()                -> may this plugin run?
-      └─ calls Lookup(ctx, gameRef)         -> map[key]value for this game
-          └─ Core stores the public values
-              └─ the active theme renders the declared slot
+Core loads plugin.so and checks Manifest()
+  ├─ calls WithSettings(values)      -> configured plugin value
+  ├─ calls SetFileSystem(fs)         -> if `filesystem` was declared
+  └─ calls SetGameDataAPI(api)       -> for GameDataAPIConsumer plugins
+
+when this plugin's snapshot expires:
+  ├─ Core calls RefreshGameData(ctx, gameID)
+  ├─ plugin reads current game values with GetGameData
+  ├─ plugin requests file listing through FileSystem
+  └─ plugin writes a partial snapshot with AddGameData and ExpiresAt
 ```
 
-`Lookup` is called per game, so return only that game's values. The Core owns
-persistence: the plugin does not open the database or write a file.
+The complete GameData API response includes the standard `game` object and all
+plugin namespaces. Pass a namespace such as `"game"` or `"protondb"` when only
+that group's data is needed. Image fields remain addresses; this API does not
+load image bytes.
 
-## Where to add your own logic
+## Where to add your logic
 
-- **A store** returns `[]*models.Game` from `FetchLibrary` and the exact launch,
-  install, and uninstall commands. Keep HTTP clients and the current access token
-  in the provider; return an error for an unknown or invalid game. See
-  [`stores/`](https://github.com/playnux-launcher/playnux-plugins/tree/main/stores) for complete providers.
-- **A metadata source** implements `MetadataPlugin` instead: `Fields()` lists the
-  fixed columns it may fill, and `Lookup(ctx, name)` returns only those values.
-  Use `pluginapi.ErrMetadataNotFound` for a normal miss.
-- **A compatibility source** is this example. Keep `Lookup` read-only, return
-  one value per declared field, and let the theme render it.
-- **Settings** belong in `Manifest().Settings` and `plugin.json`. The Core builds
-  the form; the plugin receives the values in `WithSettings`.
-- **UI** is declared as slots and fields. A plugin never ships HTML, CSS, or
-  JavaScript for the Playnux interface.
-- **Files** are requested through `pluginapi.FileSystem`. Never fall back to
-  `os.Open` when the capability exists.
+- **A store** implements `store.StoreProvider`, returns `[]*game.Game` from
+  `FetchLibrary`, and provides exact launch, install, and uninstall commands.
+- **Metadata** patches fields under `GameDataUpdate.Game`. Stable metadata such
+  as descriptions and artwork URLs usually has no expiry; refresh it through an
+  explicit enrichment action or when fields are missing.
+- **Compatibility or utility data** uses `GameDataUpdate.Fields` for the
+  caller's namespace. Dynamic values can set `ExpiresAt`; implement
+  `GameDataRefresher` to refresh that snapshot.
+- **Cross-plugin integrations** may read the full game view and write another
+  plugin namespace through `GameDataUpdate.Plugins`.
+- **Artwork selection** uses `ArtworkAPIConsumer` and `ArtworkActionProvider`.
+  Use the shared `PickOne` selector and `DownloadArtwork`, then store the local
+  path with `GameDataAPI`. See [Artwork APIs](../../docs/ARTWORK.md).
+- **Settings** belong in `Manifest().Settings` and `plugin.json`. The Core
+  builds the form and passes resolved values through `WithSettings`.
+- **Files** are requested through `pluginapi.FileSystem`; never fall back to
+  direct filesystem calls.
 
-The full guide, including store and metadata skeletons, is
-the [plugin connection guide](../../docs/PLUGIN-CONNECTION.md).
+`GameDataAPI` is the persistence contract. A plugin cannot open the database
+directly. See the [Game data API guide](../../docs/GAME-DATA.md) and the
+[plugin connection guide](../../docs/PLUGIN-CONNECTION.md).

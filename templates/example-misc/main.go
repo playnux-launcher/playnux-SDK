@@ -1,17 +1,5 @@
-// Command misc-example is a utility plugin that also implements the
-// CompatibilityPlugin contract.
-//
-// The distinction is useful:
-//
-//   - "utility" is the category shown in Settings. It does not provide games.
-//   - CompatibilityPlugin is the capability that lets Playnux ask for extra
-//     values for one game. Declaring the slot and fields in the manifest is what
-//     tells the frontend how to render those values.
-//
-// The plugin returns a short text field and a JSON object. A theme renders the
-// text as a value and the JSON as structured detail. Nothing is
-// written to the database by the plugin: the Core owns plugin_data, and the
-// theme only receives the public block produced from this Lookup result.
+// Command misc-example is a utility plugin that saves dynamic per-game data
+// through the Core-owned GameDataAPI.
 package main
 
 import (
@@ -19,118 +7,141 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
+	"time"
 
-	"github.com/playnux/core/pluginapi"
+	"github.com/playnux/core/plugins/api"
 )
 
 const (
 	pluginID      = "misc-example"
-	pluginName    = "Compatibility / Utility Example"
-	pluginVersion = "1.1.0"
+	pluginName    = "Game Data / Utility Example"
+	pluginVersion = "1.2.0"
 )
 
-type Plugin struct{}
+type Plugin struct {
+	files         pluginapi.FileSystem
+	gameData      pluginapi.GameDataAPI
+	profileFolder string
+	label         string
+	showSource    bool
+}
 
 var (
 	_ pluginapi.Plugin              = (*Plugin)(nil)
-	_ pluginapi.CompatibilityPlugin = (*Plugin)(nil)
+	_ pluginapi.ConfigurablePlugin  = (*Plugin)(nil)
+	_ pluginapi.GameDataAPIConsumer = (*Plugin)(nil)
+	_ pluginapi.GameDataRefresher   = (*Plugin)(nil)
 )
 
-// NewPlugin is the exported entry point. Playnux calls it once after opening
-// plugin.so; returning a fresh value keeps state out of the shared library.
-func NewPlugin() pluginapi.Plugin {
-	return &Plugin{}
-}
+func NewPlugin() pluginapi.Plugin { return &Plugin{} }
 
-// Manifest is the contract shared with plugin.json. The slots and fields here
-// must match the JSON file; the Core validates them before showing the plugin.
 func (p *Plugin) Manifest() pluginapi.Manifest {
 	return pluginapi.Manifest{
-		APIVersion:  pluginapi.SupportedAPIVersion,
-		ID:          pluginID,
-		Name:        pluginName,
-		Version:     pluginVersion,
-		Description: "Read-only demo values: one text field and one JSON field.",
+		APIVersion: pluginapi.SupportedAPIVersion,
+		ID:         pluginID, Name: pluginName, Version: pluginVersion,
+		Description: "Demonstrates declared dynamic game data and Core-managed expiration.",
 		Kind:        pluginapi.KindUtility,
 		Capabilities: []pluginapi.Capability{
 			pluginapi.CapabilityCompatibility,
+			pluginapi.CapabilityFileSystem,
 		},
-		Slots: []pluginapi.Slot{
-			{ID: "compatibility", Label: "Compatibility", Priority: 5},
+		Settings: []pluginapi.SettingField{
+			{Key: "profile_folder", Label: "Profile folder", Type: pluginapi.SettingPath,
+				Placeholder: "/home/me/.config/my-store", Help: "The Core lists this folder for the plugin."},
+			{Key: "label", Label: "Status label", Type: pluginapi.SettingText, Default: "Connected"},
+			{Key: "show_source", Label: "Include the game source in the report", Type: pluginapi.SettingBoolean, Default: "true"},
 		},
+		Slots: []pluginapi.Slot{{ID: "compatibility", Label: "Compatibility", Priority: 5}},
 		DataFields: []pluginapi.PluginDataField{
-			{
-				Key:      "demo_status",
-				Entity:   pluginapi.EntityGame,
-				Label:    "Demo status",
-				Type:     pluginapi.ValueText,
-				Slot:     "compatibility",
-				Priority: 10,
-			},
-			{
-				Key:      "demo_details",
-				Entity:   pluginapi.EntityGame,
-				Label:    "Demo details",
-				Type:     pluginapi.ValueJSON,
-				Slot:     "compatibility",
-				Priority: 20,
-			},
+			{Key: "demo_status", Entity: pluginapi.EntityGame, Label: "Demo status", Type: pluginapi.ValueText, Slot: "compatibility", Priority: 10},
+			{Key: "demo_details", Entity: pluginapi.EntityGame, Label: "Demo details", Type: pluginapi.ValueJSON, Slot: "compatibility", Priority: 20},
 		},
 	}
 }
 
-// WithSettings is called with the values saved for this plugin. This example
-// has no settings, so the same instance is enough. Return a copy if your plugin
-// needs to keep a key or a preference.
-func (p *Plugin) WithSettings(_ map[string]string) pluginapi.CompatibilityPlugin {
-	return p
+func (p *Plugin) SetFileSystem(files pluginapi.FileSystem) { p.files = files }
+func (p *Plugin) SetGameDataAPI(api pluginapi.GameDataAPI) { p.gameData = api }
+
+func (p *Plugin) WithSettings(values map[string]string) pluginapi.Plugin {
+	return &Plugin{
+		files: p.files, profileFolder: strings.TrimSpace(values["profile_folder"]),
+		label: strings.TrimSpace(values["label"]), showSource: values["show_source"] != "false",
+	}
 }
 
-// Configured reports that no credentials are needed. The Core calls Lookup only
-// for configured plugins; returning true makes the example work immediately.
 func (p *Plugin) Configured() bool { return true }
 
-// Lookup receives only public game data. Return one value for each key declared
-// in Manifest.DataFields. The Core ignores keys that were not declared, so a
-// typo becomes a missing value instead of a broken screen.
-//
-// Returning nil (without an error) means "this plugin does not apply to this
-// game". Returning an error produces an error block for this game only; other
-// plugins still run and the details screen still opens.
-func (p *Plugin) Lookup(ctx context.Context, game pluginapi.GameRef) (map[string]any, error) {
+// RefreshGameData is an example of refreshable compatibility data. Its own
+// namespace expires after one day; base game properties are not modified.
+func (p *Plugin) RefreshGameData(ctx context.Context, gameID string) error {
 	if err := ctx.Err(); err != nil {
-		return nil, err
+		return err
 	}
-	name := strings.TrimSpace(game.Name)
+	if p.gameData == nil {
+		return fmt.Errorf("misc-example: game data API is not configured")
+	}
+	view, err := p.gameData.GetGameData(ctx, gameID)
+	if err != nil {
+		return err
+	}
+	var name, storeGameID, source string
+	decode := func(key string, target any) {
+		if raw := view.Game[key]; len(raw) > 0 {
+			_ = json.Unmarshal(raw, target)
+		}
+	}
+	decode("name", &name)
+	decode("game_id", &storeGameID)
+	decode("plugin_id", &source)
+	name = strings.TrimSpace(name)
 	if name == "" {
-		return nil, fmt.Errorf("cannot describe a game without a name")
+		return fmt.Errorf("misc-example: game has no name")
 	}
-
-	return map[string]any{
-		// A simple field: the type "text" is declared in the manifest.
-		"demo_status": "Active (read-only demo)",
-		// A structured field: type "json" lets a theme render nested data
-		// without teaching the Core a new schema.
+	if !p.showSource {
+		source = ""
+	}
+	profileFiles := []string{}
+	if p.profileFolder != "" && p.files != nil {
+		files, err := p.files.Search(ctx, pluginapi.SearchRequest{
+			Roots: []string{p.profileFolder}, Extensions: []string{".json"}, MaxDepth: 2, Limit: 5,
+		})
+		if err != nil {
+			return fmt.Errorf("search profile folder: %w", err)
+		}
+		for _, file := range files {
+			profileFiles = append(profileFiles, filepath.Base(file.Path))
+		}
+	}
+	label := p.label
+	if label == "" {
+		label = "Connected"
+	}
+	fields := map[string]json.RawMessage{}
+	for key, value := range map[string]any{
+		"demo_status": label,
 		"demo_details": map[string]any{
-			"game":           name,
-			"game_id":        game.GameID,
-			"source":         game.PluginID,
-			"plugin_version": pluginVersion,
-			"read_only":      true,
-			"checks":         []string{"no-network", "no-filesystem"},
+			"game": name, "game_id": storeGameID, "source": source,
+			"plugin_version": pluginVersion, "checks": []string{"core-storage", "no-direct-db"},
+			"profile_files": profileFiles,
 		},
-	}, nil
+	} {
+		encoded, err := json.Marshal(value)
+		if err != nil {
+			return fmt.Errorf("encode %s: %w", key, err)
+		}
+		fields[key] = encoded
+	}
+	expires := time.Now().UTC().Add(24 * time.Hour)
+	return p.gameData.AddGameData(ctx, gameID, pluginapi.GameDataUpdate{Fields: fields, ExpiresAt: &expires})
 }
 
-// main is not used when Playnux loads the .so. It allows:
-//
-//	go run . --manifest
 func main() {
 	if len(os.Args) == 2 && os.Args[1] == "--manifest" {
 		encoder := json.NewEncoder(os.Stdout)
 		encoder.SetIndent("", "  ")
-		if err := encoder.Encode((&Plugin{}).Manifest()); err != nil {
+		if err := encoder.Encode(NewPlugin().Manifest()); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}

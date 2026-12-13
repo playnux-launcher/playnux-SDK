@@ -27,9 +27,9 @@ import (
 	"os"
 	"time"
 
-	"github.com/playnux/core/models"
-	"github.com/playnux/core/pluginapi"
-	"github.com/playnux/core/store"
+	gamemodel "github.com/playnux/core/game"
+	"github.com/playnux/core/plugins/api"
+	"github.com/playnux/core/sources/contracts"
 )
 
 // plugin.json is the single source of truth for the package manifest. Embedding
@@ -110,11 +110,11 @@ func (p *Plugin) IsLocal() bool { return true }
 // an API response (with a timeout) or scan the files it is allowed to read.
 // Returning an error leaves the previous library intact; the Core reports the
 // error to the user.
-func (p *Plugin) FetchLibrary(ctx context.Context) ([]*models.Game, error) {
+func (p *Plugin) FetchLibrary(ctx context.Context) ([]*gamemodel.Game, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	return []*models.Game{
+	return []*gamemodel.Game{
 		{
 			GameID:      "demo-aurora",
 			PluginID:    pluginID,
@@ -149,7 +149,7 @@ func (p *Plugin) FetchLibrary(ctx context.Context) ([]*models.Game, error) {
 // The Core runs exactly this command. The plugin does not start a process, so
 // it cannot bypass the Core's error handling, working directory, or future
 // sandbox. Replace the printf command with the store's real URI or executable.
-func (p *Plugin) LaunchCommand(game *models.Game) (string, []string, error) {
+func (p *Plugin) LaunchCommand(game *gamemodel.Game) (string, []string, error) {
 	if err := validateGame(game); err != nil {
 		return "", nil, err
 	}
@@ -166,7 +166,7 @@ func (p *Plugin) LaunchCommand(game *models.Game) (string, []string, error) {
 // the official installer or store URI; the Core runs it and owns the progress
 // UI. The demo command does not change IsInstalled: a real plugin would get the
 // new state from its next FetchLibrary call.
-func (p *Plugin) InstallCommand(game *models.Game) (string, []string, error) {
+func (p *Plugin) InstallCommand(game *gamemodel.Game) (string, []string, error) {
 	if err := validateGame(game); err != nil {
 		return "", nil, err
 	}
@@ -181,7 +181,7 @@ func (p *Plugin) InstallCommand(game *models.Game) (string, []string, error) {
 
 // UninstallCommand is called after the user confirms removal. The Core still
 // asks for confirmation; the plugin only supplies the safe command.
-func (p *Plugin) UninstallCommand(game *models.Game) (string, []string, error) {
+func (p *Plugin) UninstallCommand(game *gamemodel.Game) (string, []string, error) {
 	if err := validateGame(game); err != nil {
 		return "", nil, err
 	}
@@ -197,7 +197,7 @@ func (p *Plugin) UninstallCommand(game *models.Game) (string, []string, error) {
 // validateGame protects the plugin from a nil pointer or a row that belongs to
 // another provider. The Core normally guarantees both, but plugins are loaded
 // code and should fail with a useful error instead of panicking.
-func validateGame(game *models.Game) error {
+func validateGame(game *gamemodel.Game) error {
 	if game == nil {
 		return fmt.Errorf("no game supplied")
 	}

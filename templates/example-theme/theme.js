@@ -13,7 +13,7 @@
 //   3. render List/Grid and Big Picture from that snapshot;
 //   4. send validated `action` messages for launch, install, favorite, and the
 //      native screens;
-//   5. request plugin data for the selected game only.
+//   5. request aggregated game data for the selected game only.
 const runtime = window.PlaynuxTheme;
 const byId = (id) => document.getElementById(id);
 
@@ -31,7 +31,7 @@ let state = { surface: "library", textScale: 1, busy: false, games: [] };
 let selectedId = "";
 let view = "grid";
 let query = "";
-let plugin = { gameId: "", requestId: "", status: "idle", blocks: [], error: "" };
+let plugin = { gameId: "", requestId: "", status: "idle", data: null, error: "" };
 let requestSequence = 0;
 let statusTimer = 0;
 
@@ -45,7 +45,6 @@ function send(type, data = {}) {
     theme.action(name, gameId, extra);
     return;
   }
-  if (type === "request") theme.requestPlugins(data.gameId, data.requestId);
 }
 
 // Actions are requests, not commands. The host re-validates the game state and
@@ -291,11 +290,11 @@ function renderPlugins() {
     note.className = "plugin-note";
     note.textContent = plugin.error || "The plugin data could not be loaded.";
     section.append(note);
-    section.append(button("Try again", "", requestPlugins));
+    section.append(button("Try again", "", requestGameData));
     return section;
   }
-  const blocks = plugin.blocks ?? [];
-  if (plugin.status === "empty" || blocks.length === 0) {
+  const namespaces = Object.entries(plugin.data?.plugins ?? {});
+  if (plugin.status === "empty" || namespaces.length === 0) {
     const note = document.createElement("p");
     note.className = "plugin-note";
     note.textContent = "No plugin data for this game.";
@@ -303,26 +302,25 @@ function renderPlugins() {
     return section;
   }
 
-  for (const block of blocks) {
+  for (const [namespace, data] of namespaces) {
     const card = document.createElement("article");
     card.className = "plugin";
     const head = document.createElement("div");
     head.className = "plugin-head";
     const name = document.createElement("strong");
-    name.textContent = block.name || block.plugin_id;
+    name.textContent = data.name || namespace;
     head.append(name);
     card.append(head);
-    if (block.stale && block.checked_at) {
+    if (data.expiresAt && Date.parse(data.expiresAt) <= Date.now() && data.checkedAt) {
       const saved = document.createElement("small");
-      saved.textContent = `Saved report from ${new Date(block.checked_at).toLocaleDateString()}`;
+      saved.textContent = `Saved report from ${new Date(data.checkedAt).toLocaleDateString()}`;
       card.append(saved);
     }
-    if (block.error) {
-      const error = document.createElement("p");
-      error.textContent = block.error;
-      card.append(error);
-    }
-    const fields = [...(block.fields ?? [])].sort((a, b) => (a.priority ?? 0) - (b.priority ?? 0));
+    const fields = (data.definition ?? [])
+      .filter((definition) => !definition.entity || definition.entity === "game")
+      .filter((definition) => Object.hasOwn(data.fields ?? {}, definition.key))
+      .sort((a, b) => (a.priority ?? 0) - (b.priority ?? 0))
+      .map((definition) => ({ ...definition, value: data.fields[definition.key] }));
     for (const field of fields) {
       const node = renderField(field);
       if (node) card.append(node);
@@ -418,22 +416,24 @@ function render() {
 function selectGame(id) {
   if (id === selectedId) return;
   selectedId = id;
-  plugin = { gameId: "", requestId: "", status: "idle", blocks: [], error: "" };
+  plugin = { gameId: "", requestId: "", status: "idle", data: null, error: "" };
   render();
-  requestPlugins();
+  requestGameData();
 }
 
-function requestPlugins() {
+function requestGameData() {
   const game = selected();
   if (!game) {
-    plugin = { gameId: "", requestId: "", status: "empty", blocks: [], error: "" };
+    plugin = { gameId: "", requestId: "", status: "empty", data: null, error: "" };
     renderDetails();
     return;
   }
   const requestId = `example-theme-${++requestSequence}`;
-  plugin = { gameId: game.id, requestId, status: "loading", blocks: [], error: "" };
+  plugin = { gameId: game.id, requestId, status: "loading", data: null, error: "" };
   renderDetails();
-  send("request", { request: "gamePlugins", gameId: game.id, requestId });
+  void theme.getGameData(game.id)
+    .then((data) => applyGameData({ gameId: game.id, requestId, data }))
+    .catch((error) => applyGameData({ gameId: game.id, requestId, error: String(error?.message || error) }));
 }
 
 // The host is the source of truth. Replace the local snapshot, keep the
@@ -451,29 +451,18 @@ function applyState(data) {
   }
   render();
   if (selectedId && selectedId !== previous) {
-    plugin = { gameId: "", requestId: "", status: "idle", blocks: [], error: "" };
-    requestPlugins();
+    plugin = { gameId: "", requestId: "", status: "idle", data: null, error: "" };
+    requestGameData();
   } else if (!selectedId) {
-    plugin = { gameId: "", requestId: "", status: "empty", blocks: [], error: "" };
+    plugin = { gameId: "", requestId: "", status: "empty", data: null, error: "" };
     renderDetails();
   }
 }
 
-// A delayed answer for another game is ignored. This is the only race the
-// bridge exposes; there is no partial update to merge.
-function applyPlugins(data) {
+// A delayed response for a previous selection is ignored.
+function applyGameData(data) {
   if (data.gameId !== selectedId || data.requestId !== plugin.requestId) return;
-  if (data.status === "error") {
-    plugin = { ...plugin, status: "error", blocks: [], error: data.error || "" };
-  } else {
-    const blocks = Array.isArray(data.blocks) ? data.blocks : [];
-    plugin = {
-      ...plugin,
-      status: data.status === "empty" || blocks.length === 0 ? "empty" : "ready",
-      blocks,
-      error: "",
-    };
-  }
+  plugin = { ...plugin, status: data.error ? "error" : "ready", data: data.data || null, error: data.error || "" };
   renderDetails();
 }
 
@@ -695,12 +684,11 @@ document.addEventListener("keydown", (event) => {
 
 // The host is the source of truth. The runtime filters messages by channel,
 // version, and frame; a response for a previous selection is discarded by the
-// gameId/requestId check inside applyPlugins.
+// gameId/requestId check inside applyGameData.
 theme = runtime.bridge.connect({
   // Big Picture provides its own Settings and Exit actions in the drawer.
   ownsBigPictureControls: true,
   onState: applyState,
-  onPlugins: applyPlugins,
   onActionResult(result) {
     if (result.action !== "favorite" || result.ok) return;
     notice(result.error || "Could not update favorite status.");

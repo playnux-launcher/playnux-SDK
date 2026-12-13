@@ -68,7 +68,7 @@ the same value also implements `store.StoreProvider`.
 1. Playnux loads `plugin.so` and registers the manifest.
 2. The user syncs the store. `Authenticate` runs first; for this local example it
    has nothing to validate.
-3. `FetchLibrary` returns `[]*models.Game`. The Core upserts the rows and assigns
+3. `FetchLibrary` returns `[]*game.Game`. The Core upserts the rows and assigns
    their internal IDs. Every game needs `GameID`, `PluginID`, and `Name`;
    `PluginID` must be `store-example`, or the Core cannot route actions back.
 4. The UI shows the games and asks the plugin for a command when the user acts.
@@ -82,9 +82,9 @@ only after the next sync.
 ## Lifecycle commands
 
 ```go
-func (p *Plugin) LaunchCommand(game *models.Game) (string, []string, error)
-func (p *Plugin) InstallCommand(game *models.Game) (string, []string, error)
-func (p *Plugin) UninstallCommand(game *models.Game) (string, []string, error)
+func (p *Plugin) LaunchCommand(game *game.Game) (string, []string, error)
+func (p *Plugin) InstallCommand(game *game.Game) (string, []string, error)
+func (p *Plugin) UninstallCommand(game *game.Game) (string, []string, error)
 ```
 
 The three methods are required by `store.StoreProvider`, even when the store
