@@ -36,7 +36,7 @@ after replacing it.
 
 ```json
 {
-  "apiVersion": 1,
+  "apiVersion": 2,
   "id": "my-plugin",
   "name": "My Plugin",
   "version": "1.0.0",
@@ -51,7 +51,7 @@ after replacing it.
 
 | Field | Required | Rule |
 | --- | --- | --- |
-| `apiVersion` | yes | Contract version; must be `1` for the current Playnux. |
+| `apiVersion` | yes | Contract version; use `2` for the current Playnux plugin API. |
 | `id` | yes | Unique, lowercase, numbers, `.`, `-`, `_`. Immutable. |
 | `name` | yes | Up to 80 characters. |
 | `version` | yes | Exact SemVer, without a leading `v`. |
@@ -88,29 +88,37 @@ The manifest uses `kind`; the catalog uses `category`.
 | `kind` | `category` | Main contract |
 | --- | --- | --- |
 | `store` | `store` | `store.StoreProvider` |
-| `metadata` | `metadata` | `pluginapi.MetadataPlugin` |
-| `compatibility` | `misc` | `pluginapi.CompatibilityPlugin` |
+| `metadata` | `metadata` | `pluginapi.GameDataAPIConsumer` + `pluginapi.GameDataRefresher` |
+| `compatibility` | `misc` | `pluginapi.GameDataAPIConsumer` + declared data fields |
 | `utility` | `misc` | `pluginapi.Plugin` plus the capabilities it implements |
 | `theme` | `theme` | Browser theme API in [THEMES.md](THEMES.md) |
 
 ## How a plugin communicates with the Core
 
 The plugin never imports the Core's database, HTTP server, Wails bindings, or
-window package. It implements an interface and returns values:
+window package. It implements optional interfaces and uses the Core-owned data
+API:
 
 ```text
-Store:        FetchLibrary() -> []*models.Game       Core persists the rows
-Metadata:     Lookup(name)  -> *pluginapi.Metadata   Core writes declared columns
-Compatibility Lookup(ref)   -> map[string]any        Core stores public blocks
-Store action  LaunchCommand -> program + arguments   Core executes the process
-Files         Search()      -> []FileInfo            Core reads or lists the disk
-Settings      WithSettings(map[string]string)        Core decrypts and injects
+Store:       FetchLibrary() -> []*game.Game          Core persists the rows
+Game data:   AddGameData(gameID, update)                Core patches and stores data
+Game data:   GetGameData(gameID[, namespace])           Core returns a full or selected view
+Refresh:     RefreshGameData(ctx, gameID)               Core calls it when its data expires
+Store action LaunchCommand -> program + arguments       Core executes the process
+Files:       Search()/ReadFile()                         Core brokers disk access
+Settings:    WithSettings(map[string]string)             Core resolves and injects settings
 ```
+
+`GameDataUpdate.Fields` writes the caller's plugin namespace. `Game` patches
+standard game properties; `Plugins` patches one or more named plugin namespaces.
+Fields omitted from an update stay unchanged. A plugin can read the whole game
+view or select one namespace. Namespaces organize stored data; they do not limit
+which plugin may read or write it. The API does not expose a database handle.
 
 Two consequences matter for plugin authors:
 
-- **Return an error instead of guessing.** An error leaves the previous library
-  or metadata intact and becomes a user-facing notification.
+- **Return an error instead of guessing.** A failed refresh leaves the last
+  stored values available and is reported through Playnux's plugin error flow.
 - **Do not keep global mutable state.** The Core may build more than one
   configured value through `WithSettings`; return a copy instead of mutating a
   shared variable.
@@ -125,9 +133,9 @@ Two consequences matter for plugin authors:
 | `uninstall` | Exact uninstallation command. | Deleting files itself. |
 | `local_library` | Local folders and selection. | Scanning the disk without the broker. |
 | `emulators` | Emulator catalog and profiles. | Running an emulator without a command. |
-| `info` | Textual metadata. | Writing columns outside the contract. |
-| `artwork` | Covers, backgrounds, logos, icons. | Writing images to disk. |
-| `compatibility` | Per-game values. | Building HTML. |
+| `info` | Textual game metadata capability and enrichment UI. | Direct database access. |
+| `artwork` | Covers, backgrounds, logos, icons, including optional manual picker. | Writing image bytes to disk. |
+| `compatibility` | Marks per-game compatibility data and its UI slot. | Building HTML. |
 | `anti_cheat` | Anti-cheat status. | Inspecting processes. |
 | `web_login` | Official login window. | Reading passwords or cookies outside the Core. |
 | `filesystem` | `pluginapi.FileSystem`. | `os.Open`, `os.ReadDir`, `os.Walk`. |
@@ -167,9 +175,11 @@ Types: `text`, `textarea`, `password`, `number`, `range`, `boolean`, `select`,
 - Saving an empty secret field keeps the previous value.
 
 ```go
-func (p *Plugin) WithSettings(values map[string]string) pluginapi.CompatibilityPlugin {
+func (p *Plugin) WithSettings(values map[string]string) pluginapi.Plugin {
     // Return a copy. Do not mutate shared state or log the secret.
-    return &Plugin{apiKey: values["api_key"]}
+    clone := *p
+    clone.apiKey = values["api_key"]
+    return &clone
 }
 ```
 
@@ -193,17 +203,11 @@ func (p *Plugin) WithSettings(values map[string]string) pluginapi.CompatibilityP
 - `slot` must exist in `slots`.
 - A slot the theme does not know falls back to the end of the description.
 
-Values returned by a compatibility plugin use the field key as the map key:
-
-```go
-return map[string]any{
-    "my_score":   87,
-    "my_details": map[string]any{"checked": true, "note": "public"},
-}, nil
-```
-
-Keys that were not declared are ignored. This keeps a typo from breaking a
-screen.
+`fields` declares the extra values that the UI may render and how to label and
+place them. A plugin stores values through `GameDataAPI`; the key is stable and
+belongs to the plugin namespace. `GetGameData` returns the saved full view and
+lets the caller filter the values it needs. See [Game data API](GAME-DATA.md)
+for partial updates, cross-plugin writes, and expiration.
 
 ## Files
 
@@ -251,10 +255,10 @@ type StoreProvider interface {
     Name() string
     Authenticate(ctx context.Context, auth StoreAuth) error
     IsAuthenticated() bool
-    FetchLibrary(ctx context.Context) ([]*models.Game, error)
-    LaunchCommand(game *models.Game) (string, []string, error)
-    InstallCommand(game *models.Game) (string, []string, error)
-    UninstallCommand(game *models.Game) (string, []string, error)
+    FetchLibrary(ctx context.Context) ([]*game.Game, error)
+    LaunchCommand(game *game.Game) (string, []string, error)
+    InstallCommand(game *game.Game) (string, []string, error)
+    UninstallCommand(game *game.Game) (string, []string, error)
 }
 ```
 
@@ -288,63 +292,41 @@ Optional store interfaces, all independent:
 | `store.LibraryClassifier` | `IsLibraryExtra(game)` | Mark non-game entries. |
 | `store.UnresolvedImportChecker` | `IsUnresolvedImport(game)` | Hide imports that are not real games yet. |
 
-## Metadata contract
+## Game data providers
+
+Metadata, compatibility, and utility plugins use the same data contract. A
+plugin implements `pluginapi.GameDataAPIConsumer` to receive the Core-owned API
+and implements `pluginapi.GameDataRefresher` when it can refresh data on request
+or expiration. A plugin with settings additionally implements
+`pluginapi.ConfigurablePlugin`:
 
 ```go
-type MetadataPlugin interface {
-    Plugin
-    Fields() []string
-    WithSettings(map[string]string) MetadataPlugin
+type ConfigurablePlugin interface {
+    pluginapi.Plugin
+    WithSettings(map[string]string) pluginapi.Plugin
     Configured() bool
-    Lookup(ctx context.Context, name string) (*Metadata, error)
 }
+
+func (p *Plugin) SetGameDataAPI(api pluginapi.GameDataAPI) {
+    p.gameData = api
+}
+
+var _ pluginapi.GameDataAPIConsumer = (*Plugin)(nil)
+var _ pluginapi.GameDataRefresher = (*Plugin)(nil)
 ```
 
-- `Fields` lists the fixed catalog IDs the plugin may fill.
-- `Configured` reports whether credentials are present. The Core skips a source
-  that is not configured.
-- `Lookup` returns only what the source knows. A normal miss returns
-  `pluginapi.ErrMetadataNotFound`; a real failure returns another error.
-- Artwork requires the `artwork` capability, the artwork field IDs, and
-  `pluginapi.ArtworkPicker`.
+Metadata providers write standard properties in `GameDataUpdate.Game`. Stable
+metadata does not set `ExpiresAt`; the Core updates it only when a user or
+metadata policy explicitly asks for enrichment. Compatibility and other dynamic
+data usually goes to `GameDataUpdate.Fields` and sets an expiry. The Core calls
+`RefreshGameData` for an expired plugin namespace and retains the previous values
+if refresh fails.
 
-```go
-func (p *Plugin) Lookup(ctx context.Context, name string) (*pluginapi.Metadata, error) {
-    if strings.TrimSpace(name) == "" {
-        return nil, pluginapi.ErrMetadataNotFound
-    }
-    result, ok, err := provider.Search(ctx, name)
-    if err != nil {
-        return nil, fmt.Errorf("metadata lookup: %w", err)
-    }
-    if !ok {
-        return nil, pluginapi.ErrMetadataNotFound
-    }
-    return &pluginapi.Metadata{
-        Description: result.Description,
-        Genres:      result.Genres,
-        Platforms:   result.Platforms,
-    }, nil
-}
-```
-
-## Compatibility contract
-
-```go
-type CompatibilityPlugin interface {
-    Plugin
-    WithSettings(map[string]string) CompatibilityPlugin
-    Configured() bool
-    Lookup(ctx context.Context, game GameRef) (map[string]any, error)
-}
-```
-
-`GameRef` contains only public data: `ID`, `PluginID`, `GameID`, `Name`, and
-`Platforms`. Returning `nil` without an error means “this plugin does not apply
-to this game”. An error produces an error block for that game only.
-
-A compatibility plugin may also implement `CompatibilityCacheTTL() time.Duration`
-to let the Core keep a saved report between refreshes.
+`Manifest.DataFields` remains the declaration of labels, types, and slots that
+the UI uses to present plugin namespaces. Manual artwork search and downloads
+use the shared `ArtworkAPI`; image addresses in game data are not image bytes.
+See [Artwork APIs](ARTWORK.md) and the full read/write contract in
+[Game data API](GAME-DATA.md).
 
 ## Themes and catalog presentation
 
@@ -362,12 +344,13 @@ for examples. A missing icon uses a generic symbol.
 
 ## CAN x CANNOT
 
-CAN: declare capabilities and settings, request searches and reads from the
-Core, call the source's own API over HTTPS with a timeout, return metadata or
-artwork URLs, add fields and slots, use the current access token, and provide the
-exact install and uninstall commands for the Core to execute.
+CAN: declare capabilities, settings, slots, and typed game fields; read the full
+`GameData` view; patch standard game properties or any plugin namespace through
+the Core API; request filesystem operations through the broker; call the source's
+own HTTPS API with a timeout; and provide exact store commands for the Core.
 
-CANNOT: open the disk on its own when a broker exists, receive a refresh token,
-inject global HTML/JS/CSS, modify another plugin's database or settings, download
-and run binaries, self-update, ignore the catalog hash, reuse an id, republish the
-same version with another hash, or collect data without consent.
+CANNOT: open or mutate the database directly, modify another plugin's settings,
+open files without the broker when one is available, receive a refresh token,
+inject global HTML/JS/CSS, download and run binaries, self-update, ignore the
+catalog hash, reuse an id, republish the same version with another hash, or
+collect data without consent.

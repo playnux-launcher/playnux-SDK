@@ -103,7 +103,7 @@ Open the PR with the Release link and the command used to generate the hash.
 | `duplicate id` | choose another id or update the existing project |
 | `field points to undeclared slot` | declare the slot in `slots` |
 | `unknown setting type` | use one of the types in `CONTRACTS.md` |
-| `apiVersion must be 1` | add `"apiVersion": 1` to `plugin.json` |
+| `apiVersion must be 2` | add `"apiVersion": 2` to `plugin.json` |
 
 ## What the catalog does not do
 

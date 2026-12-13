@@ -8,7 +8,7 @@ import { execFileSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import * as path from "node:path";
 
-const API_VERSION = 1;
+const API_VERSION = 2;
 const ID = /^[a-z0-9][a-z0-9._-]{1,63}$/;
 const SEMVER = /^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
 // Playnux's Linux release is built with these tags. Go plugin package hashes

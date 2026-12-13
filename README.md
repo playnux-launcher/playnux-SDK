@@ -44,8 +44,8 @@ catalog pull request. The complete release flow is in
 [Publishing](docs/PUBLISHING.md).
 
 The runnable [`example-connection`](templates/example-connection/) shows
-settings, brokered filesystem access, compatibility fields, and the full
-plugin-to-Core lifecycle. Its walkthrough is in
+settings, brokered filesystem access, game-data reads and writes, expiration,
+and the full plugin-to-Core lifecycle. Its walkthrough is in
 [`docs/PLUGIN-CONNECTION.md`](docs/PLUGIN-CONNECTION.md).
 
 ## The smallest native plugin
@@ -56,7 +56,7 @@ A native plugin needs three things: a `main` package, an exported
 ```go
 package main
 
-import "github.com/playnux/core/pluginapi"
+import "github.com/playnux/core/plugins/api"
 
 // The loader calls exactly this function after opening plugin.so.
 func NewPlugin() pluginapi.Plugin { return &Plugin{} }
@@ -67,7 +67,7 @@ type Plugin struct{}
 // Keep it byte-for-byte consistent with plugin.json.
 func (p *Plugin) Manifest() pluginapi.Manifest {
     return pluginapi.Manifest{
-        APIVersion:  pluginapi.SupportedAPIVersion, // always 1 today
+        APIVersion:  pluginapi.SupportedAPIVersion, // always 2 today
         ID:          "hello-plugin",                // lowercase, immutable
         Name:        "Hello Plugin",
         Version:     "1.0.0",                       // exact SemVer
@@ -79,7 +79,7 @@ func (p *Plugin) Manifest() pluginapi.Manifest {
 
 ```json
 {
-  "apiVersion": 1,
+  "apiVersion": 2,
   "id": "hello-plugin",
   "name": "Hello Plugin",
   "version": "1.0.0",
@@ -95,12 +95,13 @@ That plugin does nothing yet. Each contract below adds one capability at a time.
 | Kind | Contract | Reference |
 | --- | --- | --- |
 | Store | `store.StoreProvider`: authenticate, return games, describe launch/install commands | [Store contract](docs/CONTRACTS.md#store-contract) |
-| Metadata | `pluginapi.MetadataPlugin`: declare fields, return only those values | [Metadata contract](docs/CONTRACTS.md#metadata-contract) |
-| Compatibility / utility | `pluginapi.CompatibilityPlugin`: attach values and slots to a game | [Compatibility contract](docs/CONTRACTS.md#compatibility-contract) |
+| Metadata, compatibility, or utility | `GameDataAPIConsumer` and manifest fields; use `ConfigurablePlugin` for settings and `GameDataRefresher` for expiring data | [Game data API](docs/GAME-DATA.md) |
+| Artwork search or artwork metadata | `ArtworkAPIConsumer`, `ArtworkActionProvider`, and `GameDataAPI` | [Artwork APIs](docs/ARTWORK.md) |
 | Theme | HTML/CSS/JS frontend or a stylesheet | [Theme frontends](docs/THEMES.md) |
 
 Settings, slots and fields, disk access, capabilities, and every `plugin.json`
-field are in [Contracts](docs/CONTRACTS.md). Each contract has a working
+field are in [Contracts](docs/CONTRACTS.md). The read/write game-data contract is
+detailed in [Game data API](docs/GAME-DATA.md). Each contract has a working
 provider in `templates/`; start from the one closest to your idea.
 
 ## Building something that loads
@@ -160,16 +161,16 @@ Install the zip from the Plugins screen, or unpack it under
 | Example | Shows |
 | --- | --- |
 | [`example-store`](templates/example-store/) | A local demo library, capabilities, and launch/install/uninstall commands. |
-| [`example-metadata`](templates/example-metadata/) | An offline metadata lookup with declared fields and not-found handling. |
-| [`example-misc`](templates/example-misc/) | A compatibility plugin with a text field and a structured JSON field. |
-| [`example-connection`](templates/example-connection/) | Settings, brokered filesystem access, compatibility fields, and the plugin-to-Core lifecycle. |
+| [`example-metadata`](templates/example-metadata/) | An offline provider that patches standard game fields through `GameDataAPI` without automatic expiry. |
+| [`example-misc`](templates/example-misc/) | A utility that saves declared compatibility fields in its namespace with a one-day expiry. |
+| [`example-connection`](templates/example-connection/) | Settings, brokered filesystem access, game-data reads/writes, expiry, and the plugin-to-Core lifecycle. |
 | [`example-theme`](templates/example-theme/) | A minimal HTML theme using the public browser bridge. |
 | [`minimal-theme`](templates/minimal-theme/) | The smallest complete theme: one HTML file on the raw bridge. |
 | [`minimal-big-picture`](templates/minimal-big-picture/) | The minimum Big Picture: cover grid, controller navigation, hints, and search. |
 
 ## Rules for every plugin
 
-- The artifact is a `.zip` with `plugin.json` at the root, `apiVersion: 1`, an
+- The artifact is a `.zip` with `plugin.json` at the root, `apiVersion: 2`, an
   immutable `id`, and exact SemVer.
 - Every update changes the version; the same version never changes its hash.
 - The catalog accepts only HTTPS and a SHA-256 of 64 lowercase hex characters.
@@ -177,7 +178,9 @@ Install the zip from the Plugins screen, or unpack it under
   the `filesystem` capability, never injects HTML/JS, and never self-updates.
 - Installation and uninstallation run from the exact command the store returns.
 
-The complete list, including what a plugin cannot do, is in
+Plugins can read the full game data and patch standard fields or any plugin
+namespace through `GameDataAPI`; this does not grant direct database access or
+access to another plugin's settings. The complete list is in
 [Contracts](docs/CONTRACTS.md#can-x-cannot) and
 [`templates/README.md`](templates/README.md).
 
@@ -185,5 +188,6 @@ The complete list, including what a plugin cannot do, is in
 
 - [`docs/CONTRACTS.md`](docs/CONTRACTS.md) — field-by-field manifest, capabilities, settings, slots, files, and each contract.
 - [`docs/THEMES.md`](docs/THEMES.md) — theme package, browser API v1, message contract, and the shared runtime.
+- [`docs/ARTWORK.md`](docs/ARTWORK.md) — shared plugin artwork picker, downloads, and optimized theme image URLs.
 - [`docs/PUBLISHING.md`](docs/PUBLISHING.md) — package, release, catalog PR, and common errors.
 - [`templates/README.md`](templates/README.md) — the example index, CAN/CANNOT, and the GitHub Actions release workflow.
