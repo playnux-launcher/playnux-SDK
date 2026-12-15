@@ -1,0 +1,6 @@
+{
+  "version": "0.1.0-alpha",
+  "coreApiVersion": 3,
+  "goVersion": "1.27.2",
+  "coreRef": "main"
+}

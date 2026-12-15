@@ -1,3 +1,8 @@
 dist/
-templates/*/bin/
+templates/**/bin/
 .DS_Store
+*.test.so
+*.tmp
+.playnux-sdk/
+.cache/
+/playnux-sdk
