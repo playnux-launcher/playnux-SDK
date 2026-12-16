@@ -1,0 +1,79 @@
+name: Playnux release
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Check out the developer project with tags
+        uses: actions/checkout@v4
+        with:
+          path: project
+          fetch-depth: 0
+
+      - name: Read SDK and Core refs
+        id: refs
+        working-directory: project
+        run: |
+          echo "sdk_ref=$(jq -r '.sdkRef // "main"' playnux-sdk.json)" >> "$GITHUB_OUTPUT"
+          echo "core_ref=$(jq -r '.coreRef // "main"' playnux-sdk.json)" >> "$GITHUB_OUTPUT"
+
+      - name: Check out the Core source
+        uses: actions/checkout@v4
+        with:
+          repository: playnux-launcher/Playnux
+          ref: ${{ steps.refs.outputs.core_ref }}
+          path: project/Playnux
+
+      - name: Check out the SDK
+        uses: actions/checkout@v4
+        with:
+          repository: playnux-launcher/playnux-SDK
+          ref: ${{ steps.refs.outputs.sdk_ref }}
+          path: project/.playnux-sdk
+
+      - name: Read the Go toolchain required by the SDK
+        id: go
+        working-directory: project/.playnux-sdk
+        run: echo "version=$(jq -r .goVersion sdk.json)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: ${{ steps.go.outputs.version }}
+
+      - name: Install native build dependencies
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends build-essential pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev libx11-dev
+
+      - name: Run project and SDK contract tests
+        run: make -C project test OFFLINE=1
+
+      - name: Build packages with new versions
+        run: make -C project release
+
+      - name: Publish GitHub Releases
+        working-directory: project
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if [ ! -f dist/release-plan.json ] || [ "$(jq length dist/release-plan.json)" = "0" ]; then
+            echo "No package has a new version; nothing to publish."
+            exit 0
+          fi
+          jq -c '.[]' dist/release-plan.json | while IFS= read -r item; do
+            name=$(printf '%s' "$item" | jq -r .name)
+            version=$(printf '%s' "$item" | jq -r .version)
+            tag=$(printf '%s' "$item" | jq -r .tag)
+            archive=$(printf '%s' "$item" | jq -r .archive)
+            changelog=$(printf '%s' "$item" | jq -r .changelog)
+            files=("dist/$archive" "dist/$archive.sha256" "dist/$changelog")
+            gh release create "$tag" "${files[@]}" --target "${{ github.sha }}" --title "$name $version" --notes-file "dist/$changelog"
+          done
