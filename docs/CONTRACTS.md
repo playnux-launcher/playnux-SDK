@@ -9,9 +9,10 @@ flow; this document answers “what exactly may I declare, return, or ask for?�
 my-plugin.zip
 ├── plugin.json        # always at the root
 ├── plugin.so          # native plugin compiled for the runtime
+├── pages/             # optional plugin HTML pages and their CSS/JS/images
 ├── theme.css          # CSS-only theme
 ├── index.html         # HTML theme entry
-└── README.md          # optional
+└── README.md          # required package description
 ```
 
 The SHA-256 is for the whole `.zip`, not for the files inside it.
@@ -36,7 +37,7 @@ after replacing it.
 
 ```json
 {
-  "apiVersion": 2,
+  "apiVersion": 3,
   "id": "my-plugin",
   "name": "My Plugin",
   "version": "1.0.0",
@@ -44,6 +45,11 @@ after replacing it.
   "kind": "store",
   "capabilities": ["library", "launch", "filesystem"],
   "settings": [],
+  "screens": [],
+  "propertyTabs": [],
+  "gameProperties": [],
+  "menuActions": [],
+  "translations": {},
   "slots": [],
   "fields": []
 }
@@ -51,14 +57,20 @@ after replacing it.
 
 | Field | Required | Rule |
 | --- | --- | --- |
-| `apiVersion` | yes | Contract version; use `2` for the current Playnux plugin API. |
+| `apiVersion` | yes | Contract version; use `3` for the current Playnux plugin API. |
 | `id` | yes | Unique, lowercase, numbers, `.`, `-`, `_`. Immutable. |
 | `name` | yes | Up to 80 characters. |
 | `version` | yes | Exact SemVer, without a leading `v`. |
 | `description` | no | One sentence shown in the plugin list. |
+| `README.md` | package file | Long description shown in the catalog details page. Use Markdown; relative image links resolve from the published `readmeUrl`. |
 | `kind` | yes | `store`, `metadata`, `compatibility`, `utility`, or `theme`. |
 | `capabilities` | no | Only the ones the plugin actually uses. Themes cannot declare any. |
 | `settings` | no | Fields for the settings screen. |
+| `screens` | no | Screens rendered by System: generated `tabs`/fields or a hosted HTML `page` path. Action IDs must be `<id>.<action>`. |
+| `propertyTabs` | no | Additional tabs appended to a game's Properties dialog; a tab may host a `page` HTML asset instead of generated fields. |
+| `gameProperties` | no | Plugin-owned values displayed/edited on the declared Properties tab. |
+| `menuActions` | no | Screen or action entries for Installed and game menus. |
+| `translations` | no | Plugin-owned labels keyed by locale and source text. |
 | `slots` | no | UI areas the plugin wants to occupy. |
 | `fields` | no | Extra values persisted per game, library, or plugin. |
 | `entry`, `style`, `surface` | themes only | Frontend assets and the screen the theme changes. |
@@ -100,9 +112,13 @@ window package. It implements optional interfaces and uses the Core-owned data
 API:
 
 ```text
-Store:       FetchLibrary() -> []*game.Game          Core persists the rows
-Game data:   AddGameData(gameID, update)                Core patches and stores data
+Store:       Login() -> Credentials                 Core stores the encrypted session
+Store:       UseCredentials(credentials)              Core refreshes OAuth first when declared
+Store:       ListOwnedGames() -> []*game.Game         Core persists the rows
+Game data:   AddGameData(gameID, update)                Core patches and returns updated view
 Game data:   GetGameData(gameID[, namespace])           Core returns a full or selected view
+Launch config: GetGameLaunch(gameID)                     Core reads saved launch settings
+Launch config: AddGameLaunch(gameID, patch)              Core updates saved settings (never starts)
 Refresh:     RefreshGameData(ctx, gameID)               Core calls it when its data expires
 Store action LaunchCommand -> program + arguments       Core executes the process
 Files:       Search()/ReadFile()                         Core brokers disk access
@@ -111,8 +127,10 @@ Settings:    WithSettings(map[string]string)             Core resolves and injec
 
 `GameDataUpdate.Fields` writes the caller's plugin namespace. `Game` patches
 standard game properties; `Plugins` patches one or more named plugin namespaces.
-Fields omitted from an update stay unchanged. A plugin can read the whole game
-view or select one namespace. Namespaces organize stored data; they do not limit
+Fields omitted from an update stay unchanged. A JSON null resets a field
+(SQL NULL in `Game`, key removal in a plugin namespace). `AddGameData` returns
+the complete updated view. A plugin can read the whole game view or select one
+namespace. Namespaces organize stored data; they do not limit
 which plugin may read or write it. The API does not expose a database handle.
 
 Two consequences matter for plugin authors:
@@ -122,6 +140,42 @@ Two consequences matter for plugin authors:
 - **Do not keep global mutable state.** The Core may build more than one
   configured value through `WithSettings`; return a copy instead of mutating a
   shared variable.
+
+## Plugin pages
+
+A plugin page is an HTML asset inside the package. The manifest points to it by
+relative path (`screens[].page` or `propertyTabs[].page`, for example
+`pages/status.html`); HTML, CSS, and JavaScript are never sent through the Go
+API, and no empty HTML file is required for plugins that only use generated
+forms. CSS and JavaScript are optional and stay beside the HTML, referenced by
+relative URL. The SDK validator checks that each declared page file exists. Your package
+build must include the page folder with the manifest.
+
+The System serves the page from `/plugin-page/<pluginID>/<path>` and injects
+the shared runtime (`/plugin-runtime/v1/playnux-plugin.js` and `.css`). A page
+opens embedded inside the current window in the plugin settings panel (screens
+without `gameScoped`), a game Properties tab (`propertyTabs[].page`), or the
+dialog from a menu/context action (`menuActions[].screenId`). The frame is
+sandboxed with `allow-scripts allow-forms` and without `allow-same-origin`; it
+cannot access the main window DOM. Its content policy allows HTTPS requests,
+external HTTPS iframes, and local `127.0.0.1`/`localhost` servers. The page
+calls only declared actions through `Playnux.run`; System validates the action
+with the Core dispatcher.
+
+Keep these four layers separate when building a plugin with pages:
+
+| Layer | What it is | Where it lives |
+| --- | --- | --- |
+| Backend Go API | Interfaces the Core calls and injects into the `.so`: `GameDataAPI` (`GetGameData`/`AddGameData`), `GameLaunchAPI` (`GetGameLaunch`/`AddGameLaunch`), `ActionHandler.RunAction`, store/artwork/filesystem contracts. Returns data/commands/errors, never HTML strings. | Plugin Go code + `pluginapi` contracts |
+| Page HTML API | `window.Playnux` inside the sandboxed page: `context`, `language`, `t`, `tokens`, `run`, `getGameData`/`addGameData`, `getGameLaunch`/`addGameLaunch`, and optional `ui` components/`pickOne`. Typed by `contracts/plugin-page.d.ts`. | Plugin HTML/CSS/JS assets |
+| Manifest declarations | `plugin.json` (embedded and returned by `Manifest()`): identity, capabilities, settings, `screens[].page`, `propertyTabs[].page`, `menuActions`, action IDs. | `plugin.json` + `Manifest()` |
+| Core/System operations | Persisting game data, reading/writing launch configuration, executing launch/install/uninstall commands, authentication/session handling, hosting assets/frames/dialogs, theme tokens. | Playnux Core and UI |
+
+A search/picker action returns a JSON array of `UIOption` objects
+(`id`, `title`, optional `thumbnail`, `value`). The page receives it from
+`Playnux.run` and can use the token-based `Playnux.ui.pickOne`, `Playnux.ui.list`,
+or its own DOM/list. See [Plugin page tokens](THEMES.md#plugin-page-tokens) and the
+[HTML page example](../templates/plugins/misc/example-page/).
 
 ## Capabilities
 
@@ -165,9 +219,12 @@ action again.
 ```
 
 Types: `text`, `textarea`, `password`, `number`, `range`, `boolean`, `select`,
-`path`.
+`multi_select`, `path`, and `plugin_option`.
 
 - `select` requires `options`.
+- `multi_select` requires `options` and stores the chosen values as a JSON array.
+- `plugin_option` requires `searchPlugin` and a namespaced `searchAction`
+  (`<searchPlugin>.<action>`); it stores the selected option's JSON value.
 - `range` requires `min < max`; `step` must not be negative.
 - A `secret: true` field is encrypted in the Core and comes back empty to the
   UI.
@@ -234,18 +291,57 @@ it instead of `os.Open`, `os.ReadDir`, or `os.Walk`.
 
 ## Authentication
 
-- The Core stores the encrypted refresh token and performs OAuth refreshes.
-- The plugin receives only the access token in `Authenticate`.
-- Store secrets use `store.StoreAuth` / `StoreProvider`; do not invent a
-  credentials file.
-- `WebAuthenticator` is optional and describes the login window. Use
-  `WebLoginSpec.TokenCookies` when the access token arrives in a cookie.
-- `CodeExchanger` and `TokenRefresher` are optional. The store declares
-  `CodeExchangeSpec` / `TokenRefreshSpec` (URL, method, client id, and format);
-  the Core sends the request and persists the tokens. The refresh token never
-  enters the plugin.
-- `CookieAuthenticator` turns captured cookies into `StoreAuth`.
-- Never call the token endpoint yourself and never store a refresh token.
+The plugin owns its login flow. It can open the generic login window through
+`LoginUI`, finish OAuth/cookies/device flow/API key login itself, and returns
+only its own `store.Credentials` to the Core. The Core encrypts and persists
+the package under the registered provider ID, injects it back through
+`UseCredentials`, and never lets a plugin choose another provider's session.
+
+- `store.Credentials` fields: `AccountID`, `AccessToken`, `RefreshToken`,
+  `ExpiresAt`, `Cookies`, `APIKey`, and `Extension` (versioned plugin-specific
+  JSON). The refresh token is stripped before `UseCredentials`.
+- `LoginProvider.Login(ctx, ui)` performs the interactive flow. Use
+  `ui.OpenWebLogin(ctx, WebLoginSpec{URL, CookieNames, RedirectURLPrefix})`
+  for a web login; plugins may implement their own flow instead.
+- `OAuthRefresher.OAuthRefreshSpec()` is optional. When it returns `(spec, true)`,
+  the Core renews an expired access token over HTTP, persists the rotated
+  refresh token atomically, and hands only standard credentials to
+  `UseCredentials`. If the provider does not fit declarative OAuth, the plugin
+  renews its own session and returns `UpdatedCredentials()` after
+  `ListOwnedGames`.
+- `store.CredentialsSnapshotter.UpdatedCredentials()` returns rotated
+  credentials after sync; the Core merges missing fields with the stored
+  session.
+- `store.AccountIDValidator`, `AccountIDAuthenticator`, and
+  `LocalAccountDetector` support public-ID flows (for example SteamID64).
+- Never create a separate credentials file, never pass the Core's local
+  encryption key to a plugin, and never request a public credentials API.
+
+Small standard OAuth example (plugin side):
+
+```go
+func (p *Provider) Login(ctx context.Context, ui store.LoginUI) (store.Credentials, error) {
+    result, err := ui.OpenWebLogin(ctx, store.WebLoginSpec{
+        URL: "https://accounts.example/authorize?client_id=...&response_type=code",
+        RedirectURLPrefix: "https://accounts.example/callback",
+    })
+    if err != nil { return store.Credentials{}, err }
+    code := loginflow.ExtractAuthorizationCode(result) // or your own parser
+    return p.exchangeCode(ctx, code)                     // returns Credentials
+}
+
+func (p *Provider) OAuthRefreshSpec() (store.OAuthRefreshSpec, bool) {
+    return store.OAuthRefreshSpec{
+        URL: "https://accounts.example/token", HTTPMethod: http.MethodPost,
+        ClientID: p.clientID, BasicAuth: true,
+    }, true
+}
+```
+
+Custom cookie/API-key login needs no OAuth spec: perform the web login or read
+the API key, return `Credentials{Cookies: ..., APIKey: ...}` from `Login`, and
+validate them in `UseCredentials`. The Core stores the package and calls
+`ListOwnedGames`.
 
 ## Store contract
 
@@ -253,9 +349,8 @@ it instead of `os.Open`, `os.ReadDir`, or `os.Walk`.
 type StoreProvider interface {
     ID() string
     Name() string
-    Authenticate(ctx context.Context, auth StoreAuth) error
-    IsAuthenticated() bool
-    FetchLibrary(ctx context.Context) ([]*game.Game, error)
+    UseCredentials(ctx context.Context, credentials Credentials) error
+    ListOwnedGames(ctx context.Context) ([]*game.Game, error)
     LaunchCommand(game *game.Game) (string, []string, error)
     InstallCommand(game *game.Game) (string, []string, error)
     UninstallCommand(game *game.Game) (string, []string, error)
@@ -277,18 +372,18 @@ Optional store interfaces, all independent:
 | Interface | Method | Purpose |
 | --- | --- | --- |
 | `store.LocalProvider` | `IsLocal() bool` | Skip the account/session flow. |
+| `store.LoginProvider` | `Login(ctx, ui LoginUI) (Credentials, error)` | Run the plugin's interactive login. |
+| `store.LoginAvailability` | `LoginUnavailableReason() string` | Explain why interactive login is unavailable. |
+| `store.OAuthRefresher` | `OAuthRefreshSpec() (OAuthRefreshSpec, bool)` | Declarative OAuth refresh in the Core. |
+| `store.CredentialsSnapshotter` | `UpdatedCredentials() Credentials` | Return rotated credentials after sync. |
 | `store.InstalledImporter` | `FetchInstalled(ctx)` | Import only installed games. |
-| `store.WebAuthenticator` | `WebLogin() WebLoginSpec` | Open the store login page. |
-| `store.CodeExchanger` | `CodeExchangeSpec()` | Exchange a redirect code in the Core. |
-| `store.CookieAuthenticator` | `AuthFromCookies(map[string]string)` | Build a session from cookies. |
-| `store.TokenRefresher` | `TokenRefreshSpec()` | Declarative OAuth refresh. |
-| `store.AuthSnapshotter` | `AuthSnapshot()` | Return refreshed credentials to the Core. |
+| `store.AccountIDAuthenticator` | `AuthenticateAccountID(ctx, id)` | Connect by public account ID. |
+| `store.AccountIDValidator` | `ValidateAccountID(id)` | Validate public account ID format. |
+| `store.LocalAccountDetector` | `DetectLocalAccountID()` | Read public ID from installed client. |
 | `store.InstallLocator` | `LocateInstall(gameID)` | Report install directory and executable. |
 | `store.TrailerProvider` | `TrailerSources(ctx, gameID, highQuality)` | Report trailer URLs. |
 | `store.FullLibraryProvider` | `SyncIsAuthoritative() bool` | A sync is the whole account. |
 | `store.UnifiableProvider` | `Unifiable() bool` | Games can merge with other sources. |
-| `store.LocalLaunchProvider` | `AllowsLocalLaunch() bool` | Game accepts local launch options. |
-| `store.CompatibilityProvider` | `SupportsCompatibility() bool` | Game accepts a Proton/Wine runner. |
 | `store.LibraryClassifier` | `IsLibraryExtra(game)` | Mark non-game entries. |
 | `store.UnresolvedImportChecker` | `IsUnresolvedImport(game)` | Hide imports that are not real games yet. |
 
@@ -325,7 +420,7 @@ if refresh fails.
 `Manifest.DataFields` remains the declaration of labels, types, and slots that
 the UI uses to present plugin namespaces. Manual artwork search and downloads
 use the shared `ArtworkAPI`; image addresses in game data are not image bytes.
-See [Artwork APIs](ARTWORK.md) and the full read/write contract in
+See [Artwork APIs](GAME-DATA.md#artwork) and the full read/write contract in
 [Game data API](GAME-DATA.md).
 
 ## Themes and catalog presentation

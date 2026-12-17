@@ -10,6 +10,12 @@ groups keyed by plugin ID. A write may update the caller's group, `game`, or
 any other plugin group. The group name identifies where values are stored; it
 does not restrict which plugin may write there.
 
+Editable fields declared in a plugin's manifest under `GameProperties` are
+also merged into that plugin's group when `GetGameData` reads a game. This lets
+the plugin consume values selected in System Properties (for example, a linked
+Steam AppID) through the same API as its cached report data. Only declared
+game-property fields are merged; plugin settings and credentials are excluded.
+
 ## Receive the API
 
 ```go
@@ -29,11 +35,12 @@ does not expose a database handle.
 ## Write this plugin's fields
 
 `Fields` writes to the caller plugin's own namespace. Fields not included in
-the update are preserved.
+the update are preserved. `AddGameData` returns the complete updated view, so
+the caller does not need a second read.
 
 ```go
 func (p *Plugin) SaveRating(ctx context.Context, gameID string) error {
-	return p.gameData.AddGameData(ctx, gameID, pluginapi.GameDataUpdate{
+	_, err := p.gameData.AddGameData(ctx, gameID, pluginapi.GameDataUpdate{
 		Fields: map[string]json.RawMessage{
 			"rating": json.RawMessage(`"gold"`),
 			"tier":   json.RawMessage(`"playable"`),
@@ -53,7 +60,7 @@ unchanged. This supports persisted mutable properties such as `name`,
 `favorite`, `genres`, and `platforms`.
 
 ```go
-err := p.gameData.AddGameData(ctx, gameID, pluginapi.GameDataUpdate{
+_, err := p.gameData.AddGameData(ctx, gameID, pluginapi.GameDataUpdate{
 	Game: map[string]json.RawMessage{
 		"description":    json.RawMessage(`"Updated description"`),
 		"background_image": json.RawMessage(`"https://example.test/game.webp"`),
@@ -72,7 +79,7 @@ Plugins can build on each other's data. Use `Plugins` when the destination is
 not the caller's default namespace:
 
 ```go
-err := p.gameData.AddGameData(ctx, gameID, pluginapi.GameDataUpdate{
+_, err := p.gameData.AddGameData(ctx, gameID, pluginapi.GameDataUpdate{
 	Plugins: map[string]pluginapi.PluginGameData{
 		"protondb": {
 			Fields: map[string]json.RawMessage{
@@ -85,6 +92,19 @@ err := p.gameData.AddGameData(ctx, gameID, pluginapi.GameDataUpdate{
 
 If two plugins write the same field, the latest write wins. Updating one field
 does not remove the other fields in that namespace.
+
+## Reset or remove a field
+
+Use JSON `null` as the value in the same `AddGameData` call. There is no
+separate delete operation. In a plugin namespace `null` removes the key; in
+`Game` it stores SQL NULL for that standard field. Omitted fields stay intact.
+
+```go
+_, err := p.gameData.AddGameData(ctx, gameID, pluginapi.GameDataUpdate{
+	Fields: map[string]json.RawMessage{"rating": json.RawMessage(`null`)},
+	Game:   map[string]json.RawMessage{"description": json.RawMessage(`null`)},
+})
+```
 
 ## Read game data
 
@@ -111,7 +131,7 @@ The full response has this shape:
   "game": {"name": "Example", "background_image": "https://example.test/bg.webp"},
   "plugins": {
     "protondb": {
-      "fields": {"rating": "gold"},
+      "fields": {"rating": "gold", "steam_app": {"app_id": "123", "name": "Example"}},
       "checkedAt": "2026-12-12T12:00:00Z",
       "expiresAt": "2026-12-19T12:00:00Z"
     }
@@ -152,7 +172,7 @@ func (p *Plugin) RefreshGameData(ctx context.Context, gameID string) error {
 
 ```go
 expiresAt := time.Now().Add(7 * 24 * time.Hour)
-err := p.gameData.AddGameData(ctx, gameID, pluginapi.GameDataUpdate{
+_, err := p.gameData.AddGameData(ctx, gameID, pluginapi.GameDataUpdate{
 	Fields:    values,
 	ExpiresAt: &expiresAt,
 })
@@ -162,3 +182,119 @@ When an update omits `ExpiresAt`, the Core keeps the existing expiration for
 that group. A newly created group without an expiration does not expire
 automatically. If refresh fails, the Core keeps the previously saved values
 and tries again on a later daily scan.
+
+## Launch configuration (not execution)
+
+`GetGameLaunch(ctx, gameID)` / `AddGameLaunch(ctx, gameID, patch)` read and edit
+the **saved launch configuration**. They never start a game and do not expose
+`LaunchGame`; the Core/System still starts games.
+
+`GameLaunch` has two saved parts:
+
+- `command`: optional shell-free command override. An omitted `Command` in the
+  patch keeps it; an empty string clears it.
+- `game`: standard launch fields (`executable`, `arguments`,
+  `working_directory`, `install_directory`); other game fields are rejected.
+
+When the command override is empty, the Core asks that game's source for its
+current default launch command. A plugin that changes a game's launch method
+stores a complete shell-free command with `AddGameLaunch`; returning to the
+source's normal launch path clears the override. The Core does not interpret
+Proton, Wine, or any other plugin's settings. Plugin preferences such as the
+selected runner remain ordinary fields in that plugin's `GameData` namespace.
+
+```go
+view, err := p.gameData.GetGameLaunch(ctx, gameID)
+if err != nil {
+    return err
+}
+command := "gamescope -f -- %command%"
+view, err = p.gameData.AddGameLaunch(ctx, gameID, pluginapi.GameLaunchUpdate{
+    Command: &command,
+    Game: map[string]json.RawMessage{"executable": json.RawMessage(`"/games/title.exe"`)},
+})
+```
+
+A JSON `null` resets a field the same way as `AddGameData`; omitted fields stay
+unchanged.
+
+## From an HTML page
+
+Pages in the sandboxed plugin frame use `window.Playnux` (typed by
+[`contracts/plugin-page.d.ts`](../contracts/plugin-page.d.ts)), which wraps the
+same Host operations and `pluginapi.GameData`/`GameDataUpdate`/
+`GameLaunch`/`GameLaunchUpdate` structures as the theme bridge:
+
+```js
+await Playnux.getGameData();          // defaults to Playnux.context.gameID
+await Playnux.addGameData({ plugins: { "my-plugin": { fields: { rating: 9 } } } });
+await Playnux.getGameLaunch();
+await Playnux.addGameLaunch({ plugins: { "my-plugin": { command: "my-runner" } } });
+```
+
+Pass a game ID explicitly with `getGameData(gameID)` / `addGameData(update, gameID)`
+(and the launch equivalents). The page can only call actions declared in the
+manifest; the Go backend still receives `GameDataAPI`/`GameLaunchAPI` from the
+Core and never sends HTML/JS strings.
+
+
+## Artwork
+
+Plugins and themes share the Core's artwork pipeline. Plugins can request remote
+downloads and present a common candidate picker; themes can request a cached,
+resized image URL without downloading image bytes into JavaScript.
+
+## Plugin artwork API
+
+A plugin that uses remote artwork implements `pluginapi.ArtworkAPIConsumer`.
+The Core injects `ArtworkAPI` after applying plugin settings:
+
+```go
+type Plugin struct {
+	artwork pluginapi.ArtworkAPI
+}
+
+func (p *Plugin) SetArtworkAPI(api pluginapi.ArtworkAPI) {
+	p.artwork = api
+}
+```
+
+`DownloadArtwork(ctx, url)` validates the remote image, downloads it through the
+Core, stores the original in the artwork cache, and returns its local path. Save
+that path in `GameDataAPI`; do not fetch the URL or write image files yourself.
+
+`PickOne(ctx, mode, options)` opens Playnux's shared selector and returns the
+chosen option. `mode` is `pluginapi.PickModeImage` (`"img"`) for image tiles or
+`pluginapi.PickModeDetails` (`"details"`) for named records such as Steam app
+matches. Each option needs a unique `ID`; `Title`, `Subtitle`, and
+`ThumbnailURL` are presentation fields, while `Value` is opaque JSON returned
+unchanged for the selected option. Closing the selector returns
+`pluginapi.ErrPickCancelled`.
+
+For an explicit artwork search initiated by the user, implement
+`pluginapi.ArtworkActionProvider`. Playnux calls `PickArtwork(ctx, gameID,
+field, query)` from the game's artwork screen. The plugin searches its own source,
+calls `PickOne`, downloads the selected URL with `DownloadArtwork`, and writes
+the local path through `GameDataAPI.AddGameData`. The Core remains responsible
+for validating and persisting artwork files.
+
+Declare standard fields returned by automatic metadata enrichment in
+`Manifest.DataFields`. This allows the user's source priority to skip providers
+that cannot fill any currently missing fields.
+
+## Optimized image URLs for themes
+
+Themes receive original artwork paths as strings in game data. Use the shared
+runtime's `data.loadArtwork(image, source, role)` or
+`data.artworkThumbnailURL(source, role)` helper; these create a same-origin Core
+URL and preserve fallback behavior. The URL form is:
+
+```text
+/artwork/optimized/{width|height}/{pixels}?src={encoded-original-path}
+```
+
+`width` or `height` is the maximum pixel dimension to fit. The Core trims only
+fully transparent outer pixels, keeps the original aspect ratio, and caches the
+optimized result. Use the actual displayed CSS dimension multiplied by device
+pixel ratio when building custom URLs. Do not optimize already optimized URLs
+again.

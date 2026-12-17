@@ -26,7 +26,7 @@ remote runtime.
 
 ```json
 {
-  "apiVersion": 2,
+  "apiVersion": 3,
   "id": "my-theme",
   "name": "My Theme",
   "version": "1.0.0",
@@ -332,7 +332,7 @@ const { bridge, input, nav, glyphs, data, settings, keyboard, ui, i18n } = windo
 
 | Member | What it does |
 | --- | --- |
-| `bridge.connect(options)` | Validates inbound messages, publishes the state, and wraps `ready`, `action`, `request`, trailer-source requests, and preference messages. Options: `ownsBigPictureControls`, `onState`, `onActionResult`, `onPreferences`, `onOpen`. Returns `ready()`, `action(name, gameId, extra)`, `getGameData(gameId)`, `getTrailerSources(gameId, highQuality?)`, `state()`, `language()`, and `preferences`. |
+| `bridge.connect(options)` | Validates inbound messages, publishes the state, and wraps `ready`, `action`, `request`, trailer-source requests, and preference messages. Options: `ownsBigPictureControls`, `onState`, `onActionResult`, `onPreferences`, `onOpen`. Returns `ready()`, `action(name, gameId, extra)`, `getGameData(gameId)`, `addGameData(gameId, update)`, `getGameLaunch(gameId)`, `addGameLaunch(gameId, update)`, `run(actionID, args?)`, `getTrailerSources(gameId, highQuality?)`, `state()`, `language()`, and `preferences`. |
 | `bridge.selectedGame(state, id)` | Looks a game up in the published snapshot. |
 | `input.readPad(bindings?)` | Snapshot of the first pad on the standard mapping, with a `0.55` stick dead zone. |
 | `input.createInput({ onAction, onRepeat, isActive })` | Merges pad and keyboard into one action stream with edge detection and key repeat. Actions: `left`, `right`, `up`, `down`, `accept`, `back`, `cancel`, `menu`, `view`, `options`, `leftShoulder`, `rightShoulder`, `leftTrigger`, `rightTrigger`, `leftStick`. Also `input.readPad`, `input.actionsOf`, `input.bindKeys`, `input.DEFAULT_KEYS`, `input.STANDARD_BINDINGS`. |
@@ -462,10 +462,21 @@ existing stylesheet keeps styling them. Tokens:
 :root[data-pad-scheme="playstation"] { --pn-pad-accept: #60a5fa; }
 ```
 
-`templates/minimal-big-picture` is the smallest screen that uses this runtime:
+`templates/themes/big-picture` is the smallest screen that uses this runtime:
 a cover grid, controller navigation, the hint bar, the search overlay, and the
-on-screen keyboard are all shared code. `templates/example-theme` adds the
+on-screen keyboard are all shared code. `templates/themes/complete` adds the
 library views, details, plugin data, and the settings drawer on top of it.
+
+### Plugin page tokens
+
+Plugin pages hosted by the System use a separate `--pnx-*` token set so they
+follow the active theme without depending on the theme runtime's `--pn-*`
+names. The host injects the active theme's CSS custom properties into the page
+and the shared runtime maps them: `--pnx-color-bg/surface/text/text-muted/border/
+accent/error/success`, `--pnx-space-*`, `--pnx-radius-*`, `--pnx-font-*`, and
+control sizing/state tokens. Themes keep their current `--pn-*` and `--system-*`
+definitions; no existing theme needs changes. The page may override `--pnx-*`
+tokens or ignore the SDK components. See [Plugin page tokens](#plugin-page-tokens) and [Plugin pages](CONTRACTS.md#plugin-pages).
 
 ## Fixed System screens
 
@@ -509,7 +520,8 @@ action.
 | Launch, install, and uninstall availability | Yes — through `capabilities`. |
 | Launch, install, and uninstall flows | Yes — through actions; the host keeps confirmation and operation locking. |
 | Properties, Add game, Settings, Plugin Store, Installed, notifications | Yes — the native screens open. |
-| Game and plugin data | Yes — `getGameData(gameId)` returns the standard game fields and all plugin namespaces for that game. |
+| Game and plugin data | Yes — `getGameData(gameId)` returns the standard game fields and all plugin namespaces for that game; `addGameData`, `getGameLaunch`, and `addGameLaunch` edit saved data without starting games. |
+| Plugin actions | Yes — `run(actionID, args?)` calls a manifest-declared action with the `<pluginID>.<action>` ID and structured JSON; theme shell actions keep their existing API. |
 | Trailer sources | Yes — `bridge.getTrailerSources(gameId, highQuality?)` returns available direct URLs and/or a validated local YouTube player URL. Themes control whether trailers are enabled and own playback and cleanup. |
 | Big Picture window and full-screen transition | Yes — the host controls it. |
 | Store sync, login, metadata enrichment, artwork picker | No — System screens. |
@@ -525,9 +537,9 @@ action.
 
 | Template | Surface | What it is for |
 | --- | --- | --- |
-| [`../templates/minimal-theme`](../templates/minimal-theme/) | app | One HTML file on the raw bridge. The smallest thing that works. |
-| [`../templates/minimal-big-picture`](../templates/minimal-big-picture/) | big-picture | The minimum Big Picture: grid, controller navigation, hints, and search. |
-| [`../templates/example-theme`](../templates/example-theme/) | both | A complete theme: List, Grid, details, plugin data, and Settings drawer. |
+| [`../templates/themes/minimal`](../templates/themes/minimal/) | app | One HTML file on the raw bridge. The smallest thing that works. |
+| [`../templates/themes/big-picture`](../templates/themes/big-picture/) | big-picture | The minimum Big Picture: grid, controller navigation, hints, and search. |
+| [`../templates/themes/complete`](../templates/themes/complete/) | both | A complete theme: List, Grid, details, plugin data, and Settings drawer. |
 
 All three run in the development preview without being installed. Pass
 `?theme=<id>` for a library theme and `?big-picture=<id>` for a Big Picture
