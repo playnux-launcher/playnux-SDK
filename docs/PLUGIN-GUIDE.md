@@ -41,7 +41,14 @@ cp -R .playnux-sdk/templates/plugins/stores/example-store plugins/my-store
 ```
 
 The examples are starting points. Change the package ID, version, Go module,
-README, and implementation for your project.
+README, and implementation for your project. Keep the Go entry point, manifest,
+README, pages, and tests together in `plugins/<id>/`. The manifest kind determines
+the plugin category. Themes use `themes/<id>/`. Shared code can live in
+`shared/`.
+
+When copying an example into `plugins/<id>/`, set its Core replacement in
+`go.mod` to `../../Playnux/core` for direct Go commands. The SDK test and
+release commands also resolve the selected Core checkout automatically.
 
 ## Develop and test
 

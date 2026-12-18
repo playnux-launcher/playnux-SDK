@@ -41,6 +41,7 @@ root:
 
 ```bash
 cp -R .playnux-sdk/templates/plugins/stores/example-store plugins/my-store
+# Edit the copied manifest, README and Go module for your plugin.
 make test
 ```
 
