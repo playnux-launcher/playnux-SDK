@@ -10,11 +10,11 @@ groups keyed by plugin ID. A write may update the caller's group, `game`, or
 any other plugin group. The group name identifies where values are stored; it
 does not restrict which plugin may write there.
 
-Editable fields declared in a plugin's manifest under `GameProperties` are
-also merged into that plugin's group when `GetGameData` reads a game. This lets
-the plugin consume values selected in System Properties (for example, a linked
-Steam AppID) through the same API as its cached report data. Only declared
-game-property fields are merged; plugin settings and credentials are excluded.
+A plugin page edits game values with the same API through
+`Playnux.getGameData`/`Playnux.addGameData`. Because the page has no caller
+namespace, it writes under explicit namespaces using `update.plugins`, for
+example `Playnux.addGameData({ plugins: { protondb: { fields: { steam_app: value } } } })`.
+Plugin settings and credentials are never part of game data.
 
 ## Receive the API
 
@@ -298,3 +298,10 @@ fully transparent outer pixels, keeps the original aspect ratio, and caches the
 optimized result. Use the actual displayed CSS dimension multiplied by device
 pixel ratio when building custom URLs. Do not optimize already optimized URLs
 again.
+
+### Compact presentation
+
+For a declared JSON field displayed by the default library theme, include a short
+`summary` string alongside the structured data. The theme uses this text for
+compact displays such as Big Picture. The plugin page can still render the
+complete object.

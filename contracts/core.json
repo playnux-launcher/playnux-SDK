@@ -28,18 +28,6 @@
     "theme"
   ],
   "note": "Update only as part of a reviewed SDK contract release. See docs/PUBLISHING.md#updating-the-sdk-against-a-core-api-change.",
-  "settingTypes": [
-    "text",
-    "textarea",
-    "password",
-    "number",
-    "range",
-    "boolean",
-    "select",
-    "multi_select",
-    "path",
-    "plugin_option"
-  ],
   "surfaces": [
     "app",
     "big-picture",

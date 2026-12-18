@@ -486,6 +486,18 @@ func writePackageZip(archivePath, pkgDir string, m releaseManifest, soPath strin
 			})
 		}
 	}
+	// Package documentation can reference images beside README.md.
+	_ = filepath.WalkDir(filepath.Join(pkgDir, "images"), func(path string, entry fs.DirEntry, err error) error {
+		if err != nil || entry.IsDir() || !entry.Type().IsRegular() {
+			return nil
+		}
+		switch strings.ToLower(filepath.Ext(path)) {
+		case ".png", ".jpg", ".jpeg", ".webp", ".gif", ".avif", ".svg":
+			rel, _ := filepath.Rel(pkgDir, path)
+			addFile(rel, path)
+		}
+		return nil
+	})
 	names := make([]string, 0, len(files))
 	for name := range files {
 		names = append(names, name)
@@ -581,7 +593,15 @@ func buildChangelog(project, relDir string, m releaseManifest, previous string) 
 	if previous != "" {
 		rangeArg = m.ID + "-v" + previous + "..HEAD"
 	}
-	out, err := runGit(project, "log", "--format=- %s", rangeArg, "--", relDir)
+	paths := []string{relDir}
+	if filepath.ToSlash(filepath.Dir(relDir)) == "cmd" {
+		for _, category := range []string{"stores", "metadata", "misc"} {
+			paths = append(paths, filepath.Join(category, m.ID))
+		}
+		paths = append(paths, "shared", "go.mod", "go.sum")
+	}
+	args := append([]string{"log", "--format=- %s", rangeArg, "--"}, paths...)
+	out, err := runGit(project, args...)
 	if err == nil && strings.TrimSpace(out) != "" {
 		b.WriteString(strings.TrimSpace(out))
 		b.WriteString("\n")

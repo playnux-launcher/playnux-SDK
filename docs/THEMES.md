@@ -476,7 +476,7 @@ and the shared runtime maps them: `--pnx-color-bg/surface/text/text-muted/border
 accent/error/success`, `--pnx-space-*`, `--pnx-radius-*`, `--pnx-font-*`, and
 control sizing/state tokens. Themes keep their current `--pn-*` and `--system-*`
 definitions; no existing theme needs changes. The page may override `--pnx-*`
-tokens or ignore the SDK components. See [Plugin page tokens](#plugin-page-tokens) and [Plugin pages](CONTRACTS.md#plugin-pages).
+tokens or ignore the SDK components. See [Plugin pages](CONTRACTS.md#plugin-pages).
 
 ## Fixed System screens
 
@@ -564,7 +564,7 @@ images and media still load and are visible to their host, so keep every asset
 in the package when the theme must not contact other hosts.
 
 The package ZIP has `plugin.json` at its root and can be installed with
-**Settings → Plugins → Store → Install from file**. Themes are installed under
+**Settings → Plugins and stores… → Store → Install from file…**. Themes are installed under
 `~/.local/share/playnux/themes/<id>/`.
 
 ## Game data freshness

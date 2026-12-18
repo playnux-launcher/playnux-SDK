@@ -41,7 +41,6 @@ func refreshContract(args []string) error {
 	contract["kinds"] = schema.Kinds
 	contract["surfaces"] = schema.Surfaces
 	contract["capabilities"] = schema.Capabilities
-	contract["settingTypes"] = schema.SettingTypes
 	contract["entities"] = schema.Entities
 	contract["valueTypes"] = schema.ValueTypes
 	data, err = json.MarshalIndent(contract, "", "  ")

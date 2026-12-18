@@ -131,7 +131,6 @@ func fakeCore(t *testing.T, api int) string {
 	writeConstants("Kind", "Kind", schema.Kinds)
 	writeConstants("Surface", "Surface", schema.Surfaces)
 	writeConstants("Capability", "Capability", schema.Capabilities)
-	writeConstants("SettingType", "SettingType", schema.SettingTypes)
 	writeConstants("Entity", "Entity", schema.Entities)
 	writeConstants("ValueType", "ValueType", schema.ValueTypes)
 	b.WriteString(")\n")
@@ -172,7 +171,7 @@ func TestValidateManifestRejectsInvalidPackages(t *testing.T) {
 	}{
 		{"bad id", `{"id":"Bad ID","name":"X","version":"1.0.0","apiVersion":3,"kind":"metadata"}`, nil, "invalid id"},
 		{"bad version", `{"id":"my-plugin","name":"X","version":"1.0","apiVersion":3,"kind":"metadata"}`, nil, "version must be SemVer"},
-		{"wrong api", `{"id":"my-plugin","name":"X","version":"1.0.0","apiVersion":2,"kind":"metadata"}`, nil, "apiVersion must be 3"},
+		{"wrong api", `{"id":"my-plugin","name":"X","version":"1.0.0","apiVersion":4,"kind":"metadata"}`, nil, "apiVersion must be 3"},
 		{"theme no asset", `{"id":"my-theme","name":"X","version":"1.0.0","apiVersion":3,"kind":"theme"}`, nil, "theme needs entry or style"},
 		{"theme path escape", `{"id":"my-theme","name":"X","version":"1.0.0","apiVersion":3,"kind":"theme","style":"../x.css"}`, nil, "invalid theme asset"},
 		{"theme asset missing", `{"id":"my-theme","name":"X","version":"1.0.0","apiVersion":3,"kind":"theme","style":"theme.css"}`, nil, "theme asset missing"},
@@ -322,9 +321,9 @@ func TestUpdateAndSyncUseLocalRemotes(t *testing.T) {
 	repoBase := t.TempDir()
 	sdkWork := filepath.Join(repoBase, "sdk-work")
 	coreWork := filepath.Join(repoBase, "core-work")
-	writeMinimalSDK(t, sdkWork, 4)
+	writeMinimalSDK(t, sdkWork, 3)
 	writeTestFile(t, filepath.Join(sdkWork, "docs", "guide.md"), "old guide\n")
-	core := fakeCore(t, 4)
+	core := fakeCore(t, 3)
 	if err := os.Rename(core, coreWork); err != nil {
 		t.Fatal(err)
 	}

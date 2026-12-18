@@ -28,24 +28,16 @@
   "name": "Game Data Example",
   "settings": [
     {
-      "help": "The Core lists this folder for the plugin; the plugin never reads the disk itself.",
       "key": "profile_folder",
-      "label": "Profile folder",
-      "placeholder": "/home/me/.config/my-store",
-      "type": "path"
+      "default": ""
     },
     {
-      "default": "Connected",
-      "help": "A plain setting rendered by the Core's settings screen.",
       "key": "label",
-      "label": "Status label",
-      "type": "text"
+      "default": "Connected"
     },
     {
-      "default": "true",
       "key": "show_source",
-      "label": "Include the game source in the report",
-      "type": "boolean"
+      "default": "true"
     }
   ],
   "slots": [

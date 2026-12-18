@@ -107,7 +107,7 @@ After the GitHub Release is published, run `make catalog` (or
 | --- | --- | --- |
 | Store | Implement the store provider methods declared by Core. | Login, installed-game import, account detection, artwork, game data, or explicit actions. |
 | Metadata | Declare metadata fields and use `GameDataAPI` for persisted values. | Expiry/refresh and user-triggered lookup actions. |
-| Compatibility or utility | Declare a manifest and implement the plugin contract. | Game data, settings, property tabs, menus, custom HTML pages, and actions. |
+| Compatibility or utility | Declare a manifest and implement the plugin contract. | Game data, stored settings, HTML pages in property tabs/screens, menu entries, and actions. |
 | Theme | Provide `plugin.json` and an HTML entry or CSS style. | JavaScript bridge, translations, preferences, and Big Picture support. |
 
 Implement only the Core interfaces your plugin needs. The Core calls standard
@@ -122,7 +122,12 @@ application. Keep mutable state on the configured plugin instance, not in
 package globals. Use the injected game-data, launch, artwork, authentication,
 and filesystem APIs; do not reach directly into Core storage or UI internals.
 
-Plugin-owned HTML pages call only actions declared in the manifest using
-`Playnux.run("<plugin-id>.<action-id>", args)`. The page owns its layout; the
-Core persists data and returns action results. See the
+The plugin UI has three simple blocks: game data and launch settings
+(`GetGameData`/`AddGameData`, `GetGameLaunch`/`AddGameLaunch`), one execution
+path (`Playnux.run("<plugin-id>.<action-id>", args)` for every operation,
+including login and search), and System-hosted HTML pages declared in
+`plugin.json` (`screens[].page`, `propertyTabs[].page`, `menuActions` for the app
+logo dropdown and the game context menu). Pages use the shared `window.Playnux`
+runtime and the `--pnx-*` tokens or their own CSS. There are no generated
+forms and no plugin-specific UI in System. See the
 [HTML page example](../templates/plugins/misc/example-page/).

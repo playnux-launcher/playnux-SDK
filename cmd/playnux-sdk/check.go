@@ -76,7 +76,6 @@ type coreSchema struct {
 	Kinds        []string `json:"kinds"`
 	Surfaces     []string `json:"surfaces"`
 	Capabilities []string `json:"capabilities"`
-	SettingTypes []string `json:"settingTypes"`
 	Entities     []string `json:"entities"`
 	ValueTypes   []string `json:"valueTypes"`
 }
@@ -102,7 +101,7 @@ func readCoreSchema(manifestPath string) (coreSchema, error) {
 		}
 		return out
 	}
-	return coreSchema{APIVersion: version, Kinds: values("Kind"), Surfaces: values("Surface"), Capabilities: values("Capability"), SettingTypes: values("SettingType"), Entities: values("Entity"), ValueTypes: values("ValueType")}, nil
+	return coreSchema{APIVersion: version, Kinds: values("Kind"), Surfaces: values("Surface"), Capabilities: values("Capability"), Entities: values("Entity"), ValueTypes: values("ValueType")}, nil
 }
 
 func compareCoreSchema(pinPath string, actual coreSchema) error {
@@ -121,7 +120,7 @@ func compareCoreSchema(pinPath string, actual coreSchema) error {
 }
 
 func sameSchema(a, b coreSchema) bool {
-	return a.APIVersion == b.APIVersion && equalStrings(a.Kinds, b.Kinds) && equalStrings(a.Surfaces, b.Surfaces) && equalStrings(a.Capabilities, b.Capabilities) && equalStrings(a.SettingTypes, b.SettingTypes) && equalStrings(a.Entities, b.Entities) && equalStrings(a.ValueTypes, b.ValueTypes)
+	return a.APIVersion == b.APIVersion && equalStrings(a.Kinds, b.Kinds) && equalStrings(a.Surfaces, b.Surfaces) && equalStrings(a.Capabilities, b.Capabilities) && equalStrings(a.Entities, b.Entities) && equalStrings(a.ValueTypes, b.ValueTypes)
 }
 
 func equalStrings(a, b []string) bool {

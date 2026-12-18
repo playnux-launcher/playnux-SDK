@@ -7,20 +7,13 @@
     {
       "id": "open-components",
       "label": "SDK components demo",
-      "location": "installed_plugin",
+      "location": "app",
       "screenId": "components"
     }
   ],
   "name": "HTML Page Example",
   "screens": [
     {
-      "actions": [
-        {
-          "id": "page-example.search",
-          "label": "Search options",
-          "type": "search"
-        }
-      ],
       "description": "A page using the optional --pnx-* components.",
       "id": "components",
       "page": "pages/components.html",
@@ -33,5 +26,11 @@
       "title": "Plain page"
     }
   ],
-  "version": "1.0.0"
+  "version": "1.0.0",
+  "actions": [
+    {
+      "id": "page-example.search",
+      "type": "search"
+    }
+  ]
 }

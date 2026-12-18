@@ -38,19 +38,19 @@ func TestValidateThemeManifest(t *testing.T) {
 	for name, body := range map[string]string{
 		"README.md":   "A long description",
 		"index.html":  "<main>Theme</main>",
-		"plugin.json": `{"id":"my-theme","name":"My theme","version":"1.0.0","apiVersion":4,"kind":"theme","entry":"index.html","surface":"both"}`,
+		"plugin.json": `{"id":"my-theme","name":"My theme","version":"1.0.0","apiVersion":3,"kind":"theme","entry":"index.html","surface":"both"}`,
 	} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if _, err := validateManifest(filepath.Join(dir, "plugin.json"), 4); err != nil {
+	if _, err := validateManifest(filepath.Join(dir, "plugin.json"), 3); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Remove(filepath.Join(dir, "index.html")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := validateManifest(filepath.Join(dir, "plugin.json"), 4); err == nil || !strings.Contains(err.Error(), "theme asset missing") {
+	if _, err := validateManifest(filepath.Join(dir, "plugin.json"), 3); err == nil || !strings.Contains(err.Error(), "theme asset missing") {
 		t.Fatalf("expected missing theme asset error, got %v", err)
 	}
 }

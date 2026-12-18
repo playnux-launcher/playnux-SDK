@@ -42,13 +42,13 @@ after replacing it.
   "name": "My Plugin",
   "version": "1.0.0",
   "description": "One sentence.",
-  "kind": "store",
-  "capabilities": ["library", "launch", "filesystem"],
-  "settings": [],
-  "screens": [],
-  "propertyTabs": [],
-  "gameProperties": [],
-  "menuActions": [],
+  "kind": "utility",
+  "capabilities": ["filesystem"],
+  "settings": [{"key": "api_key", "secret": true, "required": true, "default": ""}],
+  "actions": [{"id": "my-plugin.search", "type": "search"}],
+  "screens": [{"id": "main", "title": "My Plugin", "page": "pages/main.html"}],
+  "propertyTabs": [{"id": "game", "title": "My Plugin", "page": "pages/game.html"}],
+  "menuActions": [{"id": "open-main", "label": "Open My Plugin", "location": "app", "screenId": "main"}],
   "translations": {},
   "slots": [],
   "fields": []
@@ -62,14 +62,14 @@ after replacing it.
 | `name` | yes | Up to 80 characters. |
 | `version` | yes | Exact SemVer, without a leading `v`. |
 | `description` | no | One sentence shown in the plugin list. |
-| `README.md` | package file | Long description shown in the catalog details page. Use Markdown; relative image links resolve from the published `readmeUrl`. |
+| `README.md` | package file | Long description shown in the catalog details page. Use Markdown. Installed packages use their bundled README; the catalog URL is used before installation or when the local file is absent. Relative images resolve beside the README. Keep documentation images in the package’s `images/` directory so the release includes them. |
 | `kind` | yes | `store`, `metadata`, `compatibility`, `utility`, or `theme`. |
 | `capabilities` | no | Only the ones the plugin actually uses. Themes cannot declare any. |
-| `settings` | no | Fields for the settings screen. |
-| `screens` | no | Screens rendered by System: generated `tabs`/fields or a hosted HTML `page` path. Action IDs must be `<id>.<action>`. |
-| `propertyTabs` | no | Additional tabs appended to a game's Properties dialog; a tab may host a `page` HTML asset instead of generated fields. |
-| `gameProperties` | no | Plugin-owned values displayed/edited on the declared Properties tab. |
-| `menuActions` | no | Screen or action entries for Installed and game menus. |
+| `settings` | no | Stored setting keys: `{key, secret, required, default}`. System stores the values; the plugin page reads/writes them through the bridge. |
+| `screens` | no | Plugin screens hosted by System from an HTML `page` path (for example `pages/main.html`). No generated forms or tabs. |
+| `propertyTabs` | no | Additional tabs in a game's Properties dialog; each tab hosts an HTML `page` asset. |
+| `actions` | no | Declared operations callable with `Playnux.run("<id>.<action>", args)`. `type` is `plugin`, `search`, `login`, or `detect_account`. |
+| `menuActions` | no | Entries for the app logo dropdown (`location: "app"`) or the game context menu (`location: "game"`); each opens a screen or runs an action. |
 | `translations` | no | Plugin-owned labels keyed by locale and source text. |
 | `slots` | no | UI areas the plugin wants to occupy. |
 | `fields` | no | Extra values persisted per game, library, or plugin. |
@@ -146,10 +146,10 @@ Two consequences matter for plugin authors:
 A plugin page is an HTML asset inside the package. The manifest points to it by
 relative path (`screens[].page` or `propertyTabs[].page`, for example
 `pages/status.html`); HTML, CSS, and JavaScript are never sent through the Go
-API, and no empty HTML file is required for plugins that only use generated
-forms. CSS and JavaScript are optional and stay beside the HTML, referenced by
-relative URL. The SDK validator checks that each declared page file exists. Your package
-build must include the page folder with the manifest.
+API. Plugins without UI declare no screen or page. CSS and JavaScript are
+optional and stay beside the HTML, referenced by relative URL. The SDK validator
+checks that each declared page file exists. Your package build must include the
+page folder with the manifest.
 
 The System serves the page from `/plugin-page/<pluginID>/<path>` and injects
 the shared runtime (`/plugin-runtime/v1/playnux-plugin.js` and `.css`). A page
@@ -167,15 +167,26 @@ Keep these four layers separate when building a plugin with pages:
 | Layer | What it is | Where it lives |
 | --- | --- | --- |
 | Backend Go API | Interfaces the Core calls and injects into the `.so`: `GameDataAPI` (`GetGameData`/`AddGameData`), `GameLaunchAPI` (`GetGameLaunch`/`AddGameLaunch`), `ActionHandler.RunAction`, store/artwork/filesystem contracts. Returns data/commands/errors, never HTML strings. | Plugin Go code + `pluginapi` contracts |
-| Page HTML API | `window.Playnux` inside the sandboxed page: `context`, `language`, `t`, `tokens`, `run`, `getGameData`/`addGameData`, `getGameLaunch`/`addGameLaunch`, and optional `ui` components/`pickOne`. Typed by `contracts/plugin-page.d.ts`. | Plugin HTML/CSS/JS assets |
+| Page HTML API | `window.Playnux` inside the sandboxed page: `context`, `language`, `t`, `tokens`, `run`, `getGameData`/`addGameData`, `getGameLaunch`/`addGameLaunch`, `getPluginSettings`/`savePluginSettings`/`clearPluginSettings`, `pickGameExecutable`/`pickDirectory`, and optional `ui` components/`pickOne`. Typed by `contracts/plugin-page.d.ts`. | Plugin HTML/CSS/JS assets |
 | Manifest declarations | `plugin.json` (embedded and returned by `Manifest()`): identity, capabilities, settings, `screens[].page`, `propertyTabs[].page`, `menuActions`, action IDs. | `plugin.json` + `Manifest()` |
 | Core/System operations | Persisting game data, reading/writing launch configuration, executing launch/install/uninstall commands, authentication/session handling, hosting assets/frames/dialogs, theme tokens. | Playnux Core and UI |
 
 A search/picker action returns a JSON array of `UIOption` objects
 (`id`, `title`, optional `thumbnail`, `value`). The page receives it from
-`Playnux.run` and can use the token-based `Playnux.ui.pickOne`, `Playnux.ui.list`,
-or its own DOM/list. See [Plugin page tokens](THEMES.md#plugin-page-tokens) and the
+`Playnux.run` (the value may arrive as a JSON string; parse it when needed) and
+can use the token-based `Playnux.ui.pickOne`, `Playnux.ui.list`, or its own
+DOM/list. Official plugins use the System tokens `--pnx-*` and `.pnx-*` classes;
+third-party plugins may override tokens or write their own CSS. System injects
+the active theme tokens as `:root` variables in the page. See
+[Plugin page tokens](THEMES.md#plugin-page-tokens) and the
 [HTML page example](../templates/plugins/misc/example-page/).
+
+| Token group | Examples |
+| --- | --- |
+| Colors | `--pnx-color-bg`, `--pnx-color-surface`, `--pnx-color-surface-soft`, `--pnx-color-text`, `--pnx-color-text-strong`, `--pnx-color-text-muted`, `--pnx-color-border`, `--pnx-color-accent`, `--pnx-color-accent-text`, `--pnx-color-error*`, `--pnx-color-success*`, `--pnx-color-warning*`, `--pnx-color-focus` |
+| Typography | `--pnx-font-family`, `--pnx-font-size-xs`…`xl`, `--pnx-font-weight-normal`, `--pnx-font-weight-strong`, `--pnx-line-height` |
+| Layout | `--pnx-space-1`…`8`, `--pnx-radius-sm`/`md`/`lg`/`pill`, `--pnx-control-height`, `--pnx-button-height`, `--pnx-focus-ring`, `--pnx-transition-fast` |
+| Classes | `.pnx-button` (`--primary`, `--ghost`, `--danger`), `.pnx-field` (`__label`, `__hint`, `__error`), `.pnx-input`, `.pnx-select`, `.pnx-textarea`, `.pnx-checkbox`, `.pnx-list`, `.pnx-card` (`__title`, `__subtitle`, `__body`, `__image`), `.pnx-status` (`--success`, `--error`), `dialog.pnx-picker` |
 
 ## Capabilities
 
@@ -198,38 +209,52 @@ Declare a capability only when the matching interface is implemented. The UI
 uses the manifest to decide which buttons appear, and the Core validates the
 action again.
 
+## Actions and menus
+
+Declare every operation the UI or a plugin page may call under `actions`.
+Action IDs are namespaced with the plugin ID: `<id>.<action>`.
+
+| `type` | Dispatch | Result |
+| --- | --- | --- |
+| `plugin` | `ActionHandler.RunAction(ctx, actionID, args)` | JSON value. |
+| `search` | `ActionHandler.RunAction(ctx, actionID, args)` | JSON array of `UIOption` (`id`, `title`, optional `thumbnail`, `value`). |
+| `login` | Core store login for the plugin ID. | JSON `{"connected": true, "games": N}`. |
+| `detect_account` | Core account detection for the plugin ID. | JSON `{"account_id": "..."}`. |
+
+`Playnux.run` (page) and `Host.RunPluginAction` (System UI) are the only
+execution path. The UI does not know what the plugin does; the plugin validates
+its own arguments and returns structured JSON. Core rejects IDs without the
+plugin namespace, actions not declared in the manifest, and malformed JSON.
+
+`menuActions.location` has exactly two values: `"app"` adds the entry to the app
+logo dropdown, and `"game"` adds it to the game context menu. Each entry sets
+either `screenId` (a screen with a `page`; `"game"` entries must reference a
+`gameScoped: true` screen) or `actionId` (a declared action).
+
 ## Settings
 
 ```json
 {
   "key": "api_key",
-  "label": "API key",
-  "type": "password",
   "secret": true,
   "required": true,
-  "placeholder": "paste the key",
-  "help": "Stored encrypted.",
-  "help_url": "https://example.com/keys",
-  "default": "",
-  "options": [{"value": "en", "label": "English"}],
-  "min": 5,
-  "max": 240,
-  "step": 5
+  "default": ""
 }
 ```
 
-Types: `text`, `textarea`, `password`, `number`, `range`, `boolean`, `select`,
-`multi_select`, `path`, and `plugin_option`.
+The manifest only declares which keys are stored. System encrypts `secret: true`
+values, keeps an existing secret when a save sends an empty value, and resolves
+defaults. The plugin receives values in `WithSettings`; it never reads the
+vault. A plugin page edits values through the bridge:
 
-- `select` requires `options`.
-- `multi_select` requires `options` and stores the chosen values as a JSON array.
-- `plugin_option` requires `searchPlugin` and a namespaced `searchAction`
-  (`<searchPlugin>.<action>`); it stores the selected option's JSON value.
-- `range` requires `min < max`; `step` must not be negative.
-- A `secret: true` field is encrypted in the Core and comes back empty to the
-  UI.
-- The plugin receives values in `WithSettings`; it never reads the vault.
-- Saving an empty secret field keeps the previous value.
+```js
+const settings = await Playnux.getPluginSettings(); // { configured, values, saved }
+await Playnux.savePluginSettings({ account_id, api_key });
+await Playnux.clearPluginSettings();
+```
+
+Saving store settings triggers the normal Core sync. The plugin page owns labels,
+help text, validation messages, and layout.
 
 ```go
 func (p *Plugin) WithSettings(values map[string]string) pluginapi.Plugin {
