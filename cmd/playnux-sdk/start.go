@@ -65,7 +65,7 @@ func start(args []string) error {
 	if err := os.Remove(filepath.Join(project, ".github", "workflows", "sdk-self-test.yml")); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	for _, dir := range []string{"stores", "metadata", "misc", "themes"} {
+	for _, dir := range []string{"plugins", "themes"} {
 		if err := os.MkdirAll(filepath.Join(project, dir), 0o755); err != nil {
 			return err
 		}
@@ -109,7 +109,7 @@ func start(args []string) error {
 	fmt.Printf("Developer repository ready: %s\n", project)
 	fmt.Println("The SDK stays in the ignored .playnux-sdk/ directory (docs, templates, contracts, and tests).")
 	fmt.Println("Core is in the ignored Playnux/ directory. SDK files were removed from the tracked root.")
-	fmt.Println("Next: cp -R .playnux-sdk/templates/plugins/stores/example-store stores/my-store")
+	fmt.Println("Next: cp -R .playnux-sdk/templates/plugins/stores/example-store plugins/my-store")
 	fmt.Println("Then run: make test")
 	fmt.Println("Commit the removed SDK files before you publish this repository.")
 	return nil

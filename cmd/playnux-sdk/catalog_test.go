@@ -48,8 +48,8 @@ func TestCatalogGeneratesEntriesFromReleaseSHA256(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	writePackage("stores/my-store", `{"apiVersion":3,"id":"my-store","name":"My Store","version":"1.2.0","kind":"store","description":"Store plugin."}`)
-	writePackage("misc/my-util", `{"apiVersion":3,"id":"my-util","name":"My Util","version":"0.4.0","kind":"utility","description":"Utility plugin."}`)
+	writePackage("plugins/my-store", `{"apiVersion":3,"id":"my-store","name":"My Store","version":"1.2.0","kind":"store","description":"Store plugin."}`)
+	writePackage("plugins/my-util", `{"apiVersion":3,"id":"my-util","name":"My Util","version":"0.4.0","kind":"utility","description":"Utility plugin."}`)
 
 	storeSum := strings.Repeat("a", 64)
 	utilSum := strings.Repeat("b", 64)
@@ -78,17 +78,17 @@ func TestCatalogGeneratesEntriesFromReleaseSHA256(t *testing.T) {
 	if len(entries) != 2 {
 		t.Fatalf("expected 2 entries, got %d", len(entries))
 	}
-	if entries[0].ID != "my-util" || entries[0].Category != "misc" || entries[0].SHA256 != utilSum {
-		t.Fatalf("unexpected first entry: %+v", entries[0])
+	if entries[1].ID != "my-util" || entries[1].Category != "misc" || entries[1].SHA256 != utilSum {
+		t.Fatalf("unexpected first entry: %+v", entries[1])
 	}
-	if entries[1].ID != "my-store" || entries[1].Category != "store" || entries[1].SHA256 != storeSum {
-		t.Fatalf("unexpected second entry: %+v", entries[1])
+	if entries[0].ID != "my-store" || entries[0].Category != "store" || entries[0].SHA256 != storeSum {
+		t.Fatalf("unexpected second entry: %+v", entries[0])
 	}
-	if entries[1].DownloadURL != "https://github.com/acme/my-addons/releases/download/my-store-v1.2.0/my-store-1.2.0.zip" {
-		t.Fatalf("unexpected downloadUrl: %s", entries[1].DownloadURL)
+	if entries[0].DownloadURL != "https://github.com/acme/my-addons/releases/download/my-store-v1.2.0/my-store-1.2.0.zip" {
+		t.Fatalf("unexpected downloadUrl: %s", entries[0].DownloadURL)
 	}
-	if entries[1].ReadmeURL != "https://raw.githubusercontent.com/acme/my-addons/main/stores/my-store/README.md" {
-		t.Fatalf("unexpected readmeUrl: %s", entries[1].ReadmeURL)
+	if entries[0].ReadmeURL != "https://raw.githubusercontent.com/acme/my-addons/main/plugins/my-store/README.md" {
+		t.Fatalf("unexpected readmeUrl: %s", entries[0].ReadmeURL)
 	}
 
 	filtered := captureStdout(t, func() {

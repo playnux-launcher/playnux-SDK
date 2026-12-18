@@ -258,7 +258,7 @@ func TestStartTransformsSDKIntoDeveloperRepo(t *testing.T) {
 			t.Errorf("path should not exist after start: %s", path)
 		}
 	}
-	for _, dir := range []string{"stores", "metadata", "misc", "themes"} {
+	for _, dir := range []string{"plugins", "themes"} {
 		if info, err := os.Stat(filepath.Join(project, dir)); err != nil || !info.IsDir() {
 			t.Errorf("missing directory %s", dir)
 		}
@@ -341,7 +341,7 @@ func TestUpdateAndSyncUseLocalRemotes(t *testing.T) {
 	project := filepath.Join(repoBase, "project")
 	copyDirAll(t, root, filepath.Join(project, sdkDirName))
 	writeTestFile(t, filepath.Join(project, "playnux-sdk.json"), "{\n  \"sdkRef\": \"main\",\n  \"coreRef\": \"main\"\n}\n")
-	writeTestFile(t, filepath.Join(project, "stores", "my-store", "plugin.json"), `{"id":"my-store"}`)
+	writeTestFile(t, filepath.Join(project, "plugins", "my-store", "plugin.json"), `{"id":"my-store"}`)
 	gitIn(t, repoBase, "clone", coreBare, filepath.Join(project, "Playnux"))
 	if err := writeInstalled(filepath.Join(project, sdkDirName), installedState{SDKRef: "main", SDKCommit: oldSDK, CoreRef: "main", CoreCommit: oldCore}); err != nil {
 		t.Fatal(err)
@@ -368,7 +368,7 @@ func TestUpdateAndSyncUseLocalRemotes(t *testing.T) {
 	if got := readTestFile(t, filepath.Join(project, "Playnux", "core", "marker.txt")); got != "core update\n" {
 		t.Errorf("Core checkout was not updated: %q", got)
 	}
-	if got := readTestFile(t, filepath.Join(project, "stores", "my-store", "plugin.json")); got != `{"id":"my-store"}` {
+	if got := readTestFile(t, filepath.Join(project, "plugins", "my-store", "plugin.json")); got != `{"id":"my-store"}` {
 		t.Errorf("author file changed: %q", got)
 	}
 	state := readInstalled(filepath.Join(project, sdkDirName))
@@ -461,8 +461,8 @@ func TestTestRunsProjectModuleAndContracts(t *testing.T) {
 		t.Skip("real Core checkout is not available next to the SDK")
 	}
 	project := t.TempDir()
-	writeTestFile(t, filepath.Join(project, "stores", "my-store", "go.mod"), "module example.com/my-store\n\ngo 1.26.0\n\nrequire github.com/playnux/core v0.0.0\n\nreplace github.com/playnux/core => /does/not/exist\n")
-	writeTestFile(t, filepath.Join(project, "stores", "my-store", "store_test.go"), `package store_test
+	writeTestFile(t, filepath.Join(project, "plugins", "my-store", "go.mod"), "module example.com/my-store\n\ngo 1.26.0\n\nrequire github.com/playnux/core v0.0.0\n\nreplace github.com/playnux/core => /does/not/exist\n")
+	writeTestFile(t, filepath.Join(project, "plugins", "my-store", "store_test.go"), `package store_test
 
 import (
 	"testing"
@@ -476,11 +476,11 @@ func TestCoreAvailable(t *testing.T) {
 	}
 }
 `)
-	before := readTestFile(t, filepath.Join(project, "stores", "my-store", "go.mod"))
+	before := readTestFile(t, filepath.Join(project, "plugins", "my-store", "go.mod"))
 	if err := test([]string{"--project", project, "--core", core, "--offline"}); err != nil {
 		t.Fatal(err)
 	}
-	if got := readTestFile(t, filepath.Join(project, "stores", "my-store", "go.mod")); got != before {
+	if got := readTestFile(t, filepath.Join(project, "plugins", "my-store", "go.mod")); got != before {
 		t.Error("project go.mod was modified by the test run")
 	}
 }

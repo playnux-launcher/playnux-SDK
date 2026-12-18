@@ -26,7 +26,7 @@ already started, or if it is not an SDK checkout. It:
 - removes `cmd/`, `contracts/`, `docs/`, `templates/`, `make-start/`,
   `sdk.json`, `go.mod`, `README.md`, and the SDK self-test workflow from the
   tracked root (their copy stays in `.playnux-sdk/`);
-- creates `stores/`, `metadata/`, `misc/`, and `themes/`, and checks out Core
+- creates `plugins/` and `themes/`, and checks out Core
   in the ignored `Playnux/` folder (or, with `make start CORE_DIR=/path/to/core`,
   copies that Core source);
 - records the installed commit in `.playnux-sdk/.installed.json` and downloads
@@ -37,7 +37,7 @@ Commit the removed SDK files and the new configuration after `make start`.
 Copy an example manually when useful:
 
 ```bash
-cp -R .playnux-sdk/templates/plugins/stores/example-store stores/my-store
+cp -R .playnux-sdk/templates/plugins/stores/example-store plugins/my-store
 ```
 
 The examples are starting points. Change the package ID, version, Go module,

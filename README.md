@@ -33,14 +33,14 @@ make start
 `docs/` and `templates/` as local guides), replaces `Makefile`, `.gitignore`,
 `playnux-sdk.json`, and the GitHub Actions workflow with the files from
 `make-start/`, removes the SDK-only files from the tracked root, creates
-`stores/`, `metadata/`, `misc/`, and `themes/`, and checks out Core in the
+`plugins/` and `themes/`, and checks out Core in the
 ignored `Playnux/` folder. Commit the removed SDK files after `make start`.
 
 Copy an example manually when it helps, then work and test from the repository
 root:
 
 ```bash
-cp -R .playnux-sdk/templates/plugins/stores/example-store stores/my-store
+cp -R .playnux-sdk/templates/plugins/stores/example-store plugins/my-store
 make test
 ```
 
