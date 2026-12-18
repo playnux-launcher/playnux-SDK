@@ -1,0 +1,7 @@
+/.playnux-sdk/
+/Playnux/
+/dist/
+.cache/
+*.so
+*.dylib
+*.dll

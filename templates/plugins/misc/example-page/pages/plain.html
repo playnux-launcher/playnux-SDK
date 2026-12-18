@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Plain page</title>
+  <style>
+    /* No SDK components or --pnx-* tokens: the plugin owns the whole visual. */
+    body { margin: 0; padding: 24px; background: #101820; color: #e8edf2; font: 14px/1.5 system-ui, sans-serif; }
+    h1 { margin: 0 0 12px; color: #f5c26b; font-size: 20px; }
+    button { padding: 8px 14px; border: 1px solid #f5c26b; border-radius: 999px; background: transparent; color: #f5c26b; cursor: pointer; }
+    button:hover { background: #f5c26b; color: #101820; }
+    #log { margin-top: 16px; color: #a9b7c6; }
+  </style>
+</head>
+<body>
+  <h1>Plain plugin page</h1>
+  <p id="info">Waiting for context…</p>
+  <button id="hello" type="button">Say hello</button>
+  <button id="load" type="button">Load options via run</button>
+  <ul id="options" style="padding-left: 18px"></ul>
+  <p id="log" role="status"></p>
+
+  <script>
+    const info = document.getElementById("info");
+    const log = document.getElementById("log");
+    const describe = () => {
+      const context = window.Playnux?.context;
+      info.textContent = context
+        ? `Screen ${context.screenID} · game ${context.gameName || "none"}`
+        : `Language ${window.Playnux?.language || "unknown"}`;
+    };
+    addEventListener("playnux-ready", describe);
+    addEventListener("playnux-context", describe);
+    document.getElementById("hello").addEventListener("click", () => {
+      log.textContent = `Hello from a plugin page (${window.Playnux?.t("Hello") || "Hello"}).`;
+    });
+    document.getElementById("load").addEventListener("click", async () => {
+      const items = await window.Playnux.run("page-example.search", { query: "" });
+      const list = document.getElementById("options");
+      list.replaceChildren(...items.map((item) => {
+        const entry = document.createElement("li");
+        entry.textContent = `${item.title} — ${item.subtitle || ""}`;
+        return entry;
+      }));
+    });
+  </script>
+</body>
+</html>

@@ -26,7 +26,7 @@ remote runtime.
 
 ```json
 {
-  "apiVersion": 1,
+  "apiVersion": 3,
   "id": "my-theme",
   "name": "My Theme",
   "version": "1.0.0",
@@ -47,15 +47,15 @@ remote runtime.
 - A theme cannot declare capabilities, settings, slots, or data fields. It is a
   presentation package, not a logic plugin.
 
-## Browser API v1
+## Browser API v2
 
 The theme sends messages to `parent` with `channel: "playnux:theme"`,
-`version: 1`, and a `type`. Accept messages only when `event.source === parent`
+`version: 2`, and a `type`. Accept messages only when `event.source === parent`
 and both the channel and the version match.
 
 ```js
 const CHANNEL = "playnux:theme";
-const VERSION = 1;
+const VERSION = 2;
 
 // Tell the host the frame is ready. The host shows the frame only after this
 // message, so attach every listener before sending it.
@@ -77,9 +77,9 @@ window.addEventListener("message", ({ source, data }) => {
       // Full library snapshot, surface, text scale, and busy flag.
       applyState(data);
       break;
-    case "plugins":
-      // Answer to a gamePlugins request.
-      applyPluginData(data);
+    case "gameDataResult":
+      // Full game data plus all plugin namespaces for one selected game.
+      applyGameData(data);
       break;
     case "actionResult":
       // Only actions with a reply send this; currently `favorite`.
@@ -219,18 +219,19 @@ if (data.type === "actionResult" && data.action === "favorite") {
 }
 ```
 
-### Requesting plugin data
+### Requesting game data
 
-Plugin data is requested explicitly for the selected game. This avoids sending
-every plugin's values for the whole library.
+The selected game's data is requested on demand. The response contains the
+standard `game` fields and all plugin namespaces. Images remain URL/path
+references; this response does not transfer image bytes.
 
 ```js
-function requestGamePlugins(game, requestId) {
+function requestGameData(game, requestId) {
   parent.postMessage({
     channel: CHANNEL,
     version: VERSION,
     type: "request",
-    request: "gamePlugins",
+    request: "gameData",
     gameId: game.id,
     requestId, // a new value per selection, for example "selection-42"
   }, "*");
@@ -243,11 +244,21 @@ The host answers with:
 {
   "channel": "playnux:theme",
   "version": 1,
-  "type": "plugins",
+  "type": "gameDataResult",
   "gameId": "game-id",
   "requestId": "selection-42",
-  "status": "ready",
-  "blocks": []
+  "data": {
+    "game": { "name": "Example" },
+    "plugins": {
+      "protondb": {
+        "name": "ProtonDB",
+        "definition": [{ "key": "rating", "label": "Rating", "type": "text", "entity": "game" }],
+        "fields": { "rating": "gold" },
+        "checkedAt": "2026-12-12T12:00:00Z",
+        "expiresAt": "2026-12-19T12:00:00Z"
+      }
+    }
+  }
 }
 ```
 
@@ -261,40 +272,12 @@ no source is available. Match both IDs before using the result and ignore stale
 responses after selection changes. The runtime's `getTrailerSources()` wraps
 this request and resolves to empty arrays/strings on timeout or invalid game.
 
-`status` is `ready`, `empty`, or `error`. `error` is a user-facing message and is
-present only for `error`. A slow response can arrive after the selection
-changes: ignore it unless both `gameId` and `requestId` match the latest
-request.
-
-```js
-let latestPluginRequest = "";
-
-function applyPluginData(data) {
-  if (data.gameId !== selectedGameId || data.requestId !== latestPluginRequest) return;
-  // Render blocks. Keep other blocks visible when one block has an error.
-  renderPluginBlocks(data.status === "error" ? [] : data.blocks, data.error);
-}
-```
-
-Each block uses the public compatibility contract:
-
-| Block field | Meaning |
-| --- | --- |
-| `plugin_id` | Registered compatibility plugin ID. For display only. |
-| `name` | Plugin display name. |
-| `error` | Optional plugin-specific error; other blocks still load. |
-| `fields` | Declared values that apply to this game. |
-
-Each field contains `key`, `label`, `type`, `slot`, `priority`, and `value`.
-`type` is `text`, `long_text`, `number`, `score`, `boolean`, `date`, `url`,
-`list`, or `json`. `slot` is the plugin's suggested area and `priority` orders
-fields inside a block; both are hints.
-
-- Text, number, score, date, boolean, URL, and list values are simple scalars.
-- `json` values are structured objects. Render the fields you recognize and
-  keep the raw value available in an optional details view.
-- A block with `error` did not load; show the error without hiding the others.
-- An empty `blocks` array means no loaded plugin applies to this game.
+Match both IDs before rendering, so a slow response cannot replace data for a
+newer selection. An `error` property on `gameDataResult` means the read failed.
+An empty `plugins` object means no plugin has saved extra data for that game.
+Each namespace's `definition` describes its fields, while `fields` contains
+current values keyed by `key`. Image values are URL/path references, not image
+bytes.
 
 There is no API to call arbitrary plugin methods, read plugin credentials, or
 reach the Wails bridge.
@@ -328,17 +311,19 @@ filtering and sorting, and preference persistence. A theme keeps its markup,
 layout, animation, and skin; it loads the runtime with two tags:
 
 ```html
-<link rel="stylesheet" href="/theme-runtime/v1/playnux-theme.css">
-<script src="/theme-runtime/v1/playnux-theme.js"></script>
+<link rel="stylesheet" href="/theme-runtime/v2/playnux-theme.css">
+<script src="/theme-runtime/v2/playnux-theme.js"></script>
 ```
 
-The path is versioned (`/v1/`) and only grows: a theme built against v1 keeps
-working when fields are added. The runtime is a classic script assigned to
-`window.PlaynuxTheme`; a sandboxed frame has an opaque origin, so a module
-script would be a cross-origin request. It is served by Playnux itself, next to
-the built-in interface, and the frame's CSP already allows it.
+The v2 contract is served from `/theme-runtime/v2/`. Themes built for bridge v1
+must update to v2; Playnux falls back to its built-in interface when an installed
+theme does not complete the v2 ready handshake. This bridge version is separate
+from `plugin.json` `apiVersion`, which versions plugin contracts. The runtime is
+a classic script assigned to `window.PlaynuxTheme`; a sandboxed frame has an
+opaque origin, so a module script would be a cross-origin request. It is served
+by Playnux itself, next to the built-in interface, and the frame's CSP allows it.
 
-The runtime is additive. Everything in *Browser API v1* stays normative and
+The runtime is additive. Everything in *Browser API v2* stays normative and
 works without it; the runtime never replays or reorders host messages.
 
 ```js
@@ -347,7 +332,7 @@ const { bridge, input, nav, glyphs, data, settings, keyboard, ui, i18n } = windo
 
 | Member | What it does |
 | --- | --- |
-| `bridge.connect(options)` | Validates inbound messages, publishes the state, and wraps `ready`, `action`, `request`, trailer-source requests, and preference messages. Options: `ownsBigPictureControls`, `onState`, `onPlugins`, `onActionResult`, `onPreferences`, `onOpen`. Returns `ready()`, `action(name, gameId, extra)`, `requestPlugins(gameId, requestId)`, `getTrailerSources(gameId, highQuality?)`, `state()`, `language()`, and `preferences`. |
+| `bridge.connect(options)` | Validates inbound messages, publishes the state, and wraps `ready`, `action`, `request`, trailer-source requests, and preference messages. Options: `ownsBigPictureControls`, `onState`, `onActionResult`, `onPreferences`, `onOpen`. Returns `ready()`, `action(name, gameId, extra)`, `getGameData(gameId)`, `addGameData(gameId, update)`, `getGameLaunch(gameId)`, `addGameLaunch(gameId, update)`, `run(actionID, args?)`, `getTrailerSources(gameId, highQuality?)`, `state()`, `language()`, and `preferences`. |
 | `bridge.selectedGame(state, id)` | Looks a game up in the published snapshot. |
 | `input.readPad(bindings?)` | Snapshot of the first pad on the standard mapping, with a `0.55` stick dead zone. |
 | `input.createInput({ onAction, onRepeat, isActive })` | Merges pad and keyboard into one action stream with edge detection and key repeat. Actions: `left`, `right`, `up`, `down`, `accept`, `back`, `cancel`, `menu`, `view`, `options`, `leftShoulder`, `rightShoulder`, `leftTrigger`, `rightTrigger`, `leftStick`. Also `input.readPad`, `input.actionsOf`, `input.bindKeys`, `input.DEFAULT_KEYS`, `input.STANDARD_BINDINGS`. |
@@ -363,15 +348,19 @@ const { bridge, input, nav, glyphs, data, settings, keyboard, ui, i18n } = windo
 
 `data.loadArtwork(image, source, role, onFailure?)` is the standard image
 loader for HTML themes. It calls the same underlying loader used by Playnux
-Dark, requests Playnux's optimized thumbnail for the artwork role, retries
+Dark, requests a Core-optimized image for the artwork role, retries
 the original source if thumbnail generation or loading fails, then calls
 `onFailure` if the original also fails. Supported roles are
 `icon`, `cover`, `cover-hd`, `banner`, `banner-hd`, `big-banner`, `logo`,
 `logo-hd`, `carousel`, and `carousel-hd`. `data.artworkThumbnailURL(source,
-role)` returns the same optimized URL for themes that need to load the image
-into a CSS background or preload it themselves. Playnux stores generated
-thumbnails in its disk cache; the browser reuses those responses from its HTTP
-cache. Themes should keep layout, lazy-loading policy, transitions, and fallback
+role, element)` returns the optimized URL for themes that need to load the image
+into a CSS background or preload it themselves; pass the actual element so the
+runtime measures its rendered width or height and multiplies by device pixel
+ratio. If the element has no measurable size, the helper returns the source
+unchanged. Playnux stores generated
+images in its cache; the browser reuses those responses from its HTTP
+cache. The current endpoint is `/artwork/optimized/{width|height}/{pixels}?src=...`.
+Themes should keep layout, lazy-loading policy, transitions, and fallback
 appearance, but should not build their own thumbnail URL or retry logic.
 
 ### Theme preferences
@@ -473,10 +462,21 @@ existing stylesheet keeps styling them. Tokens:
 :root[data-pad-scheme="playstation"] { --pn-pad-accept: #60a5fa; }
 ```
 
-`templates/minimal-big-picture` is the smallest screen that uses this runtime:
+`templates/themes/big-picture` is the smallest screen that uses this runtime:
 a cover grid, controller navigation, the hint bar, the search overlay, and the
-on-screen keyboard are all shared code. `templates/example-theme` adds the
+on-screen keyboard are all shared code. `templates/themes/complete` adds the
 library views, details, plugin data, and the settings drawer on top of it.
+
+### Plugin page tokens
+
+Plugin pages hosted by the System use a separate `--pnx-*` token set so they
+follow the active theme without depending on the theme runtime's `--pn-*`
+names. The host injects the active theme's CSS custom properties into the page
+and the shared runtime maps them: `--pnx-color-bg/surface/text/text-muted/border/
+accent/error/success`, `--pnx-space-*`, `--pnx-radius-*`, `--pnx-font-*`, and
+control sizing/state tokens. Themes keep their current `--pn-*` and `--system-*`
+definitions; no existing theme needs changes. The page may override `--pnx-*`
+tokens or ignore the SDK components. See [Plugin pages](CONTRACTS.md#plugin-pages).
 
 ## Fixed System screens
 
@@ -509,9 +509,9 @@ A theme that provides its own Big Picture menu should send
 `ownsBigPictureControls: true` and keep a visible Settings action and an Exit
 action.
 
-## What API v1 supports
+## What API v2 supports
 
-| Capability | Public in API v1 |
+| Capability | Public in API v2 |
 | --- | --- |
 | List, Grid, and Big Picture layout and navigation | Yes — the theme owns all three. |
 | Search, filters, and selection | Yes — filter the public game snapshot locally. |
@@ -520,13 +520,14 @@ action.
 | Launch, install, and uninstall availability | Yes — through `capabilities`. |
 | Launch, install, and uninstall flows | Yes — through actions; the host keeps confirmation and operation locking. |
 | Properties, Add game, Settings, Plugin Store, Installed, notifications | Yes — the native screens open. |
-| Compatibility values | Yes — the `gamePlugins` request returns the same blocks as the native screen. |
+| Game and plugin data | Yes — `getGameData(gameId)` returns the standard game fields and all plugin namespaces for that game; `addGameData`, `getGameLaunch`, and `addGameLaunch` edit saved data without starting games. |
+| Plugin actions | Yes — `run(actionID, args?)` calls a manifest-declared action with the `<pluginID>.<action>` ID and structured JSON; theme shell actions keep their existing API. |
 | Trailer sources | Yes — `bridge.getTrailerSources(gameId, highQuality?)` returns available direct URLs and/or a validated local YouTube player URL. Themes control whether trailers are enabled and own playback and cleanup. |
 | Big Picture window and full-screen transition | Yes — the host controls it. |
 | Store sync, login, metadata enrichment, artwork picker | No — System screens. |
 | Launch options, Proton runner, command arguments | No — native Properties. |
 | Install/download progress stream | No — the API exposes `busy` and `operation`, not progress events. |
-| Library-level plugin fields and plugin settings | No — only game compatibility fields are public. |
+| Library-level plugin fields and plugin settings | No — themes receive data for the selected game only. |
 | Server-side search or paging for themes | No — themes receive the current snapshot and filter locally. |
 | Persistent theme storage | Yes — through the runtime's `preferences` message; the host stores one small object per theme. |
 | Native window controls beyond entering/exiting Big Picture | No. |
@@ -536,9 +537,9 @@ action.
 
 | Template | Surface | What it is for |
 | --- | --- | --- |
-| [`../templates/minimal-theme`](../templates/minimal-theme/) | app | One HTML file on the raw bridge. The smallest thing that works. |
-| [`../templates/minimal-big-picture`](../templates/minimal-big-picture/) | big-picture | The minimum Big Picture: grid, controller navigation, hints, and search. |
-| [`../templates/example-theme`](../templates/example-theme/) | both | A complete theme: List, Grid, details, plugin data, and Settings drawer. |
+| [`../templates/themes/minimal`](../templates/themes/minimal/) | app | One HTML file on the raw bridge. The smallest thing that works. |
+| [`../templates/themes/big-picture`](../templates/themes/big-picture/) | big-picture | The minimum Big Picture: grid, controller navigation, hints, and search. |
+| [`../templates/themes/complete`](../templates/themes/complete/) | both | A complete theme: List, Grid, details, plugin data, and Settings drawer. |
 
 All three run in the development preview without being installed. Pass
 `?theme=<id>` for a library theme and `?big-picture=<id>` for a Big Picture
@@ -563,21 +564,17 @@ images and media still load and are visible to their host, so keep every asset
 in the package when the theme must not contact other hosts.
 
 The package ZIP has `plugin.json` at its root and can be installed with
-**Settings → Plugins → Store → Install from file**. Themes are installed under
+**Settings → Plugins and stores… → Store → Install from file…**. Themes are installed under
 `~/.local/share/playnux/themes/<id>/`.
 
-## Saved compatibility reports
+## Game data freshness
 
-Plugins can opt into a persistent cache for their public compatibility fields by
-implementing `CompatibilityCacheTTL() time.Duration`. The host stores the latest
-successful response per game and plugin, scoped to its version and the game
-identity used for the lookup. ProtonDB and anti-cheat reports refresh on demand
-after 14 days. The host shows saved data immediately and refreshes it in the
-background. A failed refresh keeps the saved data and waits 30 minutes before
-trying again.
-
-Compatibility blocks may include `checked_at` (an RFC 3339 timestamp) and
-`stale: true` when the saved report has passed its refresh interval. Themes
-should keep those fields visible and label their age. A first lookup still needs
-a working source. The cache stores display data, so plugins must keep credentials
-out of report values.
+Each plugin namespace for a game may include `checkedAt` and `expiresAt`.
+`expiresAt` is optional; when present, the Core scans expired records at most
+once every 24 hours and calls that namespace's plugin `RefreshGameData` method.
+The plugin can read the current full `GameData`, fetch updated information, and
+write it through `AddGameData`. If refresh fails, the saved values and expiry
+remain unchanged and the Core tries again on the next daily scan. Themes can
+show `checkedAt`/`expiresAt` to label saved values; they should not perform the
+provider refresh themselves. Store URLs and paths in data fields, not image
+bytes.

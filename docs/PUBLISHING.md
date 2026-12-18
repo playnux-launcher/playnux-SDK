@@ -1,113 +1,85 @@
-# Publishing to the catalog
+# SDK updates and plugin releases
 
-## 1. Prepare the plugin
+## What belongs in a developer repository
 
-```bash
-cp -r templates/example-store my-plugin
-cd my-plugin
-# edit plugin.json and the code
-```
+The developer's repository contains their source, manifests, package READMEs,
+tests, `playnux-sdk.json`, the small project `Makefile`, and the generated
+GitHub Actions workflow. The local `.playnux-sdk/` copy, the `Playnux/` Core
+checkout, and build output are ignored; their contract tests and SDK source are
+fetched by CI.
 
-For a Go plugin, `make pack` compiles `plugin.so` with
-`go build -tags gtk3,production -buildmode=plugin` and places it in the package
-with `plugin.json`. The package must be `package main` and export
-`NewPlugin() pluginapi.Plugin`. For a theme, package the declared HTML entry or
-stylesheet and its assets. See [Theme frontends](THEMES.md).
+Each plugin or theme declares its own SemVer in `plugin.json`. Before a package
+release, bump that version, update its README, and run `make test`. The project
+workflow checks code and contracts; it does not publish a release or submit a
+package to the catalog.
 
-`plugin.json` must be at the **root** of the `.zip`.
+## When the Core API changes
 
-Build the `.so` with the same Go toolchain, tags, and flags as the Playnux
-release. `plugin.Open` compares package hashes, so `-trimpath`, `-gcflags`, or a
-different `-tags` value on only one side makes the plugin refuse to load. The
-packer defaults to the official `gtk3,production` tags; set
-`PLAYNUX_GO_TAGS` to match a different app build.
+The SDK maintains one contract snapshot in `contracts/core.json` and the shared
+tests in `contracts/tests/`. When Core changes its supported plugin API:
 
-## 2. Package
+1. Core updates `SupportedAPIVersion` and its API tests.
+2. The SDK maintainers review that change, update its snapshot, examples, and
+   contract tests, then publish the reviewed SDK revision.
+3. A developer's `make test` detects the mismatch and names the required API
+   version. It also checks the configured `sdkRef`/`coreRef` with
+   `git ls-remote` and updates the ignored SDK and Core copies when a ref moved.
+4. The developer runs `make test` again. Their GitHub Actions workflow checks
+   out the same SDK and Core refs from `playnux-sdk.json` with `OFFLINE=1`.
 
-```bash
-cd ..
-make pack DIR=my-plugin
-```
-
-Expected output:
-
-```text
-Package: dist/my-plugin-1.0.0.zip
-Version: 1.0.0
-SHA-256: 3f2c...
-```
-
-The script validates `apiVersion`, id, version, category, capabilities, settings,
-slots, and fields before creating the zip. If the folder has a `go.mod`, it also
-runs `go build -tags gtk3,production -buildmode=plugin -o plugin.so .` before
-packaging.
-
-## 3. Publish the Release
-
-1. Create a new tag in your repository (`v1.0.0`).
-2. Attach `my-plugin-1.0.0.zip` to the Release.
-3. Copy the direct HTTPS URL of the file.
-4. Confirm that the downloaded file has the same hash:
-
-   Tags matching `v*` can build the artifact in the cloud with
-   [`templates/github-actions-release.yml`](../templates/github-actions-release.yml).
-   Copy it to `.github/workflows/release.yml` in your plugin repository.
-
-   ```bash
-   sha256sum my-plugin-1.0.0.zip
-   ```
-
-## 4. Open the PR in [Playnux-Catalog](https://github.com/playnux-launcher/playnux-catalog)
-
-Add the entry to `registry.json`:
-
-```json
-{
-  "id": "my-plugin",
-  "name": "My Plugin",
-  "category": "store",
-  "version": "1.0.0",
-  "downloadUrl": "https://github.com/you/my-plugin/releases/download/v1.0.0/my-plugin-1.0.0.zip",
-  "sha256": "3f2c...",
-  "repository": "you/my-plugin",
-  "description": "One sentence.",
-  "author": "Your name",
-  "icon": "https://example.com/my-plugin.png"
-}
-```
-
-Run:
+To force a specific pair, run:
 
 ```bash
-node scripts/validate.mjs
-node --test scripts/validate.test.mjs
+make sdk-update SDK_REF=<sdk-ref> CORE_REF=<core-ref>
+make test
 ```
 
-Open the PR with the Release link and the command used to generate the hash.
+`make refresh-contract CORE_DIR=../Playnux/core` is an SDK maintainer command.
+It copies the API shape from the selected Core into the SDK snapshot
+(`contracts/core.json` and `sdk.json`) and updates example manifests; it does
+not invent tests. Review the diff and add tests for new and rejected behavior
+before publishing that SDK revision.
 
-## 5. Updates
+The project's `playnux-sdk.json` records only the refs used for reproducible
+checks. It does not contain SDK source or contract tests.
 
-1. Bump the version (`1.0.0` → `1.0.1` or `1.1.0`).
-2. Build a new zip and a new hash.
-3. Open another PR.
-4. Never change the hash/URL of an already published version: the CI compares
-   against the base branch and rejects it.
+## Publishing packages
 
-## Common errors
+Versions are tracked with Git tags in the package repository, not in a separate
+catalog. Each package is one folder with `plugin.json` and `README.md`; a
+package version counts as published when the tag `<id>-v<version>` exists.
 
-| Error | Fix |
-| --- | --- |
-| `sha256 must have 64...` | regenerate with `make pack`; do not copy an old hash |
-| `already published` | bump the version; do not replace the artifact |
-| `downloadUrl must use HTTPS` | use the Release link, not the repository page |
-| `duplicate id` | choose another id or update the existing project |
-| `field points to undeclared slot` | declare the slot in `slots` |
-| `unknown setting type` | use one of the types in `CONTRACTS.md` |
-| `apiVersion must be 1` | add `"apiVersion": 1` to `plugin.json` |
+On a push to `main` or a manual workflow dispatch,
+`.github/workflows/release.yml`:
 
-## What the catalog does not do
+1. checks out the project (with tags), Core, and SDK using the refs in
+   `playnux-sdk.json`;
+2. installs Go and native build dependencies and runs `make test`;
+3. runs `make release` to build only packages with a new version;
+4. creates one GitHub Release per new package version, tagged
+   `<id>-v<version>`, with the `.zip`, `.sha256`, and changelog files.
 
-- It does not compile your code.
-- It does not host the artifact; that stays in your Release.
-- It does not audit your code's security for you.
-- It does not allow self-updates outside the catalog.
+`make release` walks the project (ignoring `.playnux-sdk/`, `Playnux/`, and
+`dist/`) and for each `plugin.json`:
+
+- skips the package when its version is already tagged; refuses a local version
+  older than the latest tagged version;
+- builds plugins as `plugin.so` with `go build -trimpath -tags
+  gtk3,production -buildmode=plugin` using a temporary module override for
+  `github.com/playnux/core`; themes are packed without a build step;
+- writes `dist/<id>-<version>.zip` with `plugin.json`, `README.md`, and either
+  `plugin.so` plus declared HTML pages/assets or the theme assets;
+- writes `dist/<id>-<version>.zip.sha256` and `dist/<id>-<version>.changelog.md`
+  (commits touching the package folder since the previous tag);
+- writes `dist/release-plan.json` with only the packages that have new
+  versions.
+
+Releases are built and published only by GitHub Actions (`.github/workflows/release.yml`),
+not locally. When the workflow creates a GitHub Release, it also creates the
+`<id>-v<version>` tag so later runs skip already published versions.
+
+Once the GitHub Release is live, run `make catalog` (or `make catalog PKG=<id>`)
+in your repository root to print the JSON entry (`id`, `name`, `category`,
+`version`, `downloadUrl`, `sha256`, `repository`, `description`, `readmeUrl`,
+`homepage`, `updated`) fetched from your published `.sha256` release asset, ready
+to paste into a `Playnux-catalog/registry.json` PR.

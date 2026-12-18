@@ -1,0 +1,11 @@
+{
+  "apiVersion": 3,
+  "capabilities": [
+    "info"
+  ],
+  "description": "Offline demo source that enriches standard game data.",
+  "id": "metadata-example",
+  "kind": "metadata",
+  "name": "Metadata Example",
+  "version": "1.2.0"
+}

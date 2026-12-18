@@ -1,0 +1,47 @@
+{
+  "apiVersion": 3,
+  "capabilities": [
+    "library",
+    "launch",
+    "install",
+    "uninstall",
+    "local_library",
+    "emulators",
+    "info",
+    "artwork",
+    "compatibility",
+    "anti_cheat",
+    "web_login",
+    "filesystem"
+  ],
+  "coreRef": "main",
+  "entities": [
+    "game",
+    "library",
+    "plugin"
+  ],
+  "kinds": [
+    "store",
+    "metadata",
+    "compatibility",
+    "utility",
+    "theme"
+  ],
+  "note": "Update only as part of a reviewed SDK contract release. See docs/PUBLISHING.md#updating-the-sdk-against-a-core-api-change.",
+  "surfaces": [
+    "app",
+    "big-picture",
+    "both"
+  ],
+  "valueTypes": [
+    "text",
+    "long_text",
+    "number",
+    "score",
+    "boolean",
+    "date",
+    "url",
+    "list",
+    "json"
+  ]
+}

@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>SDK components</title>
+  <style>
+    /* Optional: override any SDK token from the plugin stylesheet. */
+    :root { --pnx-color-accent: #83adf4; --pnx-color-accent-text: #0c0c0d; }
+    body { display: grid; gap: var(--pnx-space-4); }
+    .demo-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: var(--pnx-space-3); }
+  </style>
+</head>
+<body>
+  <h1>SDK components</h1>
+  <p id="context" class="pnx-field__hint">Waiting for context…</p>
+
+  <form id="demo-form" class="pnx-card">
+    <div id="fields"></div>
+    <div class="desktop-actions">
+      <button class="pnx-button pnx-button--primary" type="submit">Save</button>
+      <button class="pnx-button pnx-button--ghost" type="button" id="pick">Pick an option</button>
+      <button class="pnx-button pnx-button--ghost" type="button" id="load-list">Load list via run</button>
+    </div>
+    <p id="status" class="pnx-status pnx-status--success" role="status" hidden></p>
+  </form>
+
+  <section class="demo-grid" id="cards"></section>
+  <section id="results" aria-label="Options returned by the plugin action"></section>
+
+  <script>
+    const app = window.Playnux;
+    const fields = document.getElementById("fields");
+    const status = document.getElementById("status");
+
+    const nameInput = app.ui.input({ id: "player-name", placeholder: "Player name" });
+    fields.append(
+      app.ui.field({ label: "Player name", forId: "player-name", hint: "Saved for this game.", control: nameInput }),
+      app.ui.field({
+        label: "Region",
+        control: app.ui.select({ options: [
+          { value: "eu", label: "Europe" },
+          { value: "us", label: "Americas" },
+        ] }),
+      }),
+      app.ui.field({ control: app.ui.checkbox({ label: "Show achievements", checked: true }) }),
+    );
+
+    document.getElementById("cards").append(
+      app.ui.card({ title: "Card title", subtitle: "Subtitle", body: "A plain card built with Playnux.ui.card." }),
+      app.ui.card({
+        title: "Selectable card",
+        subtitle: "Click to select",
+        interactive: true,
+        onClick: () => { status.hidden = false; status.textContent = "Card selected."; },
+      }),
+    );
+
+    const search = (query) => app.run("page-example.search", { query });
+    document.getElementById("pick").addEventListener("click", async () => {
+      const options = await search("");
+      const selected = await app.ui.pickOne({ title: "Choose an option", options });
+      if (!selected) return;
+      status.hidden = false;
+      status.textContent = `Selected: ${selected.title}`;
+    });
+    document.getElementById("load-list").addEventListener("click", async () => {
+      const items = await search("");
+      const root = document.getElementById("results");
+      root.replaceChildren(app.ui.list({
+        items,
+        onSelect: (item) => {
+          status.hidden = false;
+          status.textContent = `List selected: ${item.title}`;
+        },
+      }));
+    });
+
+    document.getElementById("demo-form").addEventListener("submit", (event) => {
+      event.preventDefault();
+      status.hidden = false;
+      status.textContent = `Saved ${nameInput.value || "player"}.`;
+    });
+
+    const showContext = (context) => {
+      document.getElementById("context").textContent = context
+        ? `Plugin ${context.pluginID} · screen ${context.screenID} · game ${context.gameName || "none"} · ${app.language}`
+        : `Context unavailable · ${app.language}`;
+    };
+    addEventListener("playnux-context", (event) => showContext(event.detail));
+    addEventListener("playnux-ready", () => showContext(app.context));
+  </script>
+</body>
+</html>

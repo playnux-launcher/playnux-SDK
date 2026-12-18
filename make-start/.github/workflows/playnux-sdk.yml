@@ -1,0 +1,55 @@
+name: Playnux SDK checks
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Check out the developer project
+        uses: actions/checkout@v4
+        with:
+          path: project
+
+      - name: Read SDK and Core refs
+        id: refs
+        working-directory: project
+        run: |
+          echo "sdk_ref=$(jq -r '.sdkRef // "main"' playnux-sdk.json)" >> "$GITHUB_OUTPUT"
+          echo "core_ref=$(jq -r '.coreRef // "main"' playnux-sdk.json)" >> "$GITHUB_OUTPUT"
+
+      - name: Check out the Core source
+        uses: actions/checkout@v4
+        with:
+          repository: playnux-launcher/Playnux
+          ref: ${{ steps.refs.outputs.core_ref }}
+          path: project/Playnux
+
+      - name: Check out the SDK contract suite
+        uses: actions/checkout@v4
+        with:
+          repository: playnux-launcher/playnux-SDK
+          ref: ${{ steps.refs.outputs.sdk_ref }}
+          path: project/.playnux-sdk
+
+      - name: Read the Go toolchain required by the SDK
+        id: go
+        working-directory: project/.playnux-sdk
+        run: echo "version=$(jq -r .goVersion sdk.json)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: ${{ steps.go.outputs.version }}
+
+      - name: Install native build dependencies
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends build-essential pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev libx11-dev
+
+      - name: Test the project with the SDK contracts
+        run: make -C project/.playnux-sdk test PROJECT=.. CORE_DIR=../Playnux/core OFFLINE=1

@@ -1,0 +1,36 @@
+{
+  "apiVersion": 3,
+  "description": "Declares plugin HTML pages with and without the optional SDK components.",
+  "id": "page-example",
+  "kind": "utility",
+  "menuActions": [
+    {
+      "id": "open-components",
+      "label": "SDK components demo",
+      "location": "app",
+      "screenId": "components"
+    }
+  ],
+  "name": "HTML Page Example",
+  "screens": [
+    {
+      "description": "A page using the optional --pnx-* components.",
+      "id": "components",
+      "page": "pages/components.html",
+      "title": "SDK components"
+    },
+    {
+      "description": "The same runtime with only the plugin's own CSS.",
+      "id": "plain",
+      "page": "pages/plain.html",
+      "title": "Plain page"
+    }
+  ],
+  "version": "1.0.0",
+  "actions": [
+    {
+      "id": "page-example.search",
+      "type": "search"
+    }
+  ]
+}

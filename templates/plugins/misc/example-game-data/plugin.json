@@ -1,0 +1,51 @@
+{
+  "apiVersion": 3,
+  "capabilities": [
+    "compatibility",
+    "filesystem"
+  ],
+  "description": "Demonstrates plugin settings, brokered file access, and expiring per-game data.",
+  "fields": [
+    {
+      "entity": "game",
+      "key": "demo_status",
+      "label": "Demo status",
+      "priority": 10,
+      "slot": "compatibility",
+      "type": "text"
+    },
+    {
+      "entity": "game",
+      "key": "demo_details",
+      "label": "Demo details",
+      "priority": 20,
+      "slot": "compatibility",
+      "type": "json"
+    }
+  ],
+  "id": "game-data-example",
+  "kind": "utility",
+  "name": "Game Data Example",
+  "settings": [
+    {
+      "key": "profile_folder",
+      "default": ""
+    },
+    {
+      "key": "label",
+      "default": "Connected"
+    },
+    {
+      "key": "show_source",
+      "default": "true"
+    }
+  ],
+  "slots": [
+    {
+      "id": "compatibility",
+      "label": "Compatibility",
+      "priority": 5
+    }
+  ],
+  "version": "1.0.0"
+}
