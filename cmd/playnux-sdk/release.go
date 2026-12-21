@@ -63,7 +63,7 @@ func release(args []string) error {
 	coreArg := set.String("core", "", "path to Playnux/core (defaults to <project>/Playnux/core)")
 	sdkSourceArg := set.String("sdk-source", "", "path to an SDK checkout to use for API compatibility (defaults to <project>/.playnux-sdk)")
 	keyFile := set.String("key-file", "", "path to a base64 PKCS#8 Ed25519 private key (default: PLAYNUX_SIGNING_KEY)")
-	keyID := set.String("key-id", "official-2026", "identifier written next to the signature")
+	keyID := set.String("key-id", "official-2026-2", "identifier written next to the signature")
 	includeExisting := set.Bool("include-existing", false, "also package versions that already have release tags (for isolated local development only)")
 	if err := set.Parse(args); err != nil {
 		return err
