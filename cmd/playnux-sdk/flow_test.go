@@ -115,6 +115,8 @@ func fakeCore(t *testing.T, api int) string {
 	b.WriteString("package api\n\n")
 	b.WriteString("const SupportedAPIVersion = ")
 	b.WriteString(itoa(api))
+	b.WriteString("\nconst SupportedAPIMinorVersion = ")
+	b.WriteString(itoa(schema.APIMinorVersion))
 	b.WriteString("\n\nconst (\n")
 	writeConstants := func(prefix, typ string, values []string) {
 		for i, value := range values {
@@ -152,7 +154,7 @@ func itoa(value int) string {
 
 func writeMinimalSDK(t *testing.T, dir string, api int) {
 	t.Helper()
-	writeTestFile(t, filepath.Join(dir, "sdk.json"), `{"version":"test","coreApiVersion":`+itoa(api)+`,"goVersion":"1.27.2","coreRef":"main"}`+"\n")
+	writeTestFile(t, filepath.Join(dir, "sdk.json"), `{"version":"test","coreApiVersion":`+itoa(api)+`,"coreApiMinorVersion":1,"goVersion":"1.27.2","coreRef":"main"}`+"\n")
 	writeTestFile(t, filepath.Join(dir, "docs", "guide.md"), "guide\n")
 	writeTestFile(t, filepath.Join(dir, "Makefile"), "test:\n\t@true\n")
 }
@@ -171,7 +173,10 @@ func TestValidateManifestRejectsInvalidPackages(t *testing.T) {
 	}{
 		{"bad id", `{"id":"Bad ID","name":"X","version":"1.0.0","apiVersion":3,"kind":"metadata"}`, nil, "invalid id"},
 		{"bad version", `{"id":"my-plugin","name":"X","version":"1.0","apiVersion":3,"kind":"metadata"}`, nil, "version must be SemVer"},
-		{"wrong api", `{"id":"my-plugin","name":"X","version":"1.0.0","apiVersion":4,"kind":"metadata"}`, nil, "apiVersion must be 3"},
+		{"supported API minor zero", `{"id":"my-plugin","name":"X","version":"1.0.0","apiVersion":3,"apiMinorVersion":0,"kind":"unknown"}`, nil, "invalid kind"},
+		{"supported API minor one", `{"id":"my-plugin","name":"X","version":"1.0.0","apiVersion":3,"apiMinorVersion":1,"kind":"unknown"}`, nil, "invalid kind"},
+		{"future API minor", `{"id":"my-plugin","name":"X","version":"1.0.0","apiVersion":3,"apiMinorVersion":2,"kind":"metadata"}`, nil, "supports up to 3.1"},
+		{"future API major", `{"id":"my-plugin","name":"X","version":"1.0.0","apiVersion":4,"apiMinorVersion":0,"kind":"metadata"}`, nil, "supports up to 3.1"},
 		{"theme no asset", `{"id":"my-theme","name":"X","version":"1.0.0","apiVersion":3,"kind":"theme"}`, nil, "theme needs entry or style"},
 		{"theme path escape", `{"id":"my-theme","name":"X","version":"1.0.0","apiVersion":3,"kind":"theme","style":"../x.css"}`, nil, "invalid theme asset"},
 		{"theme asset missing", `{"id":"my-theme","name":"X","version":"1.0.0","apiVersion":3,"kind":"theme","style":"theme.css"}`, nil, "theme asset missing"},
@@ -188,7 +193,7 @@ func TestValidateManifestRejectsInvalidPackages(t *testing.T) {
 				tc.setup(t, dir)
 			}
 			writeTestFile(t, filepath.Join(dir, "plugin.json"), tc.manifest)
-			_, err := validateManifest(filepath.Join(dir, "plugin.json"), 3)
+			_, err := validateManifest(filepath.Join(dir, "plugin.json"), 3, 1)
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("expected error containing %q, got %v", tc.want, err)
 			}
@@ -313,6 +318,7 @@ func TestStartRefusesDirtyGitAndReplacesIgnore(t *testing.T) {
 }
 
 func TestUpdateAndSyncUseLocalRemotes(t *testing.T) {
+	t.Setenv("OFFLINE", "")
 	requireGit(t)
 	root, err := sdkRoot()
 	if err != nil {
@@ -404,6 +410,7 @@ func TestUpdateAndSyncUseLocalRemotes(t *testing.T) {
 }
 
 func TestSyncStopsWhenCoreAPINeedsNewerSDK(t *testing.T) {
+	t.Setenv("OFFLINE", "")
 	requireGit(t)
 	root, err := sdkRoot()
 	if err != nil {
@@ -445,7 +452,7 @@ func TestSyncStopsWhenCoreAPINeedsNewerSDK(t *testing.T) {
 	gitIn(t, coreWork, "push", "origin", "main")
 
 	err = syncProject(project, filepath.Join(project, "Playnux", "core"), filepath.Join(root, ".."), false)
-	if err == nil || !strings.Contains(err.Error(), "plugin API 4") || !strings.Contains(err.Error(), "still supports API 3") {
+	if err == nil || !strings.Contains(err.Error(), "plugin API 4.1") || !strings.Contains(err.Error(), "supports API 3.1") {
 		t.Fatalf("expected API mismatch error, got %v", err)
 	}
 }

@@ -9,11 +9,12 @@ import (
 
 func TestManifestValidationAcceptsAndRejectsContractCases(t *testing.T) {
 	valid := api.Manifest{
-		APIVersion: api.SupportedAPIVersion,
-		ID:         "contract-test",
-		Name:       "Contract Test",
-		Version:    "1.2.3",
-		Kind:       api.KindUtility,
+		APIVersion:      api.SupportedAPIVersion,
+		APIMinorVersion: api.SupportedAPIMinorVersion,
+		ID:              "contract-test",
+		Name:            "Contract Test",
+		Version:         "1.2.3",
+		Kind:            api.KindUtility,
 		Settings: []api.SettingField{
 			{Key: "api_key", Secret: true, Required: true},
 		},
@@ -36,13 +37,19 @@ func TestManifestValidationAcceptsAndRejectsContractCases(t *testing.T) {
 	if err := valid.Validate(); err != nil {
 		t.Fatalf("valid manifest rejected: %v", err)
 	}
+	minorZero := valid
+	minorZero.APIMinorVersion = 0
+	if err := minorZero.Validate(); err != nil {
+		t.Fatalf("API %d.0 manifest rejected: %v", api.SupportedAPIVersion, err)
+	}
 
 	cases := []struct {
 		name string
 		edit func(*api.Manifest)
 		want string
 	}{
-		{"future API", func(m *api.Manifest) { m.APIVersion = api.SupportedAPIVersion + 1 }, "apiVersion"},
+		{"future API major", func(m *api.Manifest) { m.APIVersion = api.SupportedAPIVersion + 1; m.APIMinorVersion = 0 }, "requires API"},
+		{"future API minor", func(m *api.Manifest) { m.APIMinorVersion = api.SupportedAPIMinorVersion + 1 }, "requires API"},
 		{"unknown capability", func(m *api.Manifest) { m.Capabilities = []api.Capability{"made_up"} }, "capability"},
 		{"unqualified action", func(m *api.Manifest) { m.Actions[0].ID = "search" }, "contract-test.<action>"},
 		{"unknown action type", func(m *api.Manifest) { m.Actions[0].Type = "searchAction" }, "unknown action type"},

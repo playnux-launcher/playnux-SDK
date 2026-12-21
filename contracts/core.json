@@ -1,5 +1,6 @@
 {
   "apiVersion": 3,
+  "apiMinorVersion": 1,
   "capabilities": [
     "library",
     "launch",

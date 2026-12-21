@@ -38,6 +38,7 @@ func refreshContract(args []string) error {
 		return err
 	}
 	contract["apiVersion"] = schema.APIVersion
+	contract["apiMinorVersion"] = schema.APIMinorVersion
 	contract["kinds"] = schema.Kinds
 	contract["surfaces"] = schema.Surfaces
 	contract["capabilities"] = schema.Capabilities
@@ -60,6 +61,7 @@ func refreshContract(args []string) error {
 		return err
 	}
 	config.CoreAPIVersion = schema.APIVersion
+	config.CoreAPIMinorVersion = schema.APIMinorVersion
 	data, err = json.MarshalIndent(config, "", "  ")
 	if err != nil {
 		return err
@@ -87,6 +89,7 @@ func refreshContract(args []string) error {
 			return err
 		}
 		manifest["apiVersion"] = schema.APIVersion
+		manifest["apiMinorVersion"] = schema.APIMinorVersion
 		data, err = json.MarshalIndent(manifest, "", "  ")
 		if err != nil {
 			return err
@@ -100,6 +103,6 @@ func refreshContract(args []string) error {
 	if err != nil {
 		return err
 	}
-	fmt.Printf("Updated SDK contract snapshot to Core API %d and %d example manifests. Review tests and docs before release.\n", schema.APIVersion, updated)
+	fmt.Printf("Updated SDK contract snapshot to Core API %d.%d and %d example manifests. Review tests and docs before release.\n", schema.APIVersion, schema.APIMinorVersion, updated)
 	return nil
 }

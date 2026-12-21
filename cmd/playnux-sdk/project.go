@@ -261,16 +261,20 @@ func syncProject(project, core, sdk string, offline bool) error {
 		return nil
 	}
 	oldAPI := readSDKAPIVersion(localSDK)
+	oldMinor := readSDKAPIMinorVersion(localSDK)
 	oldCoreAPI := readCoreAPI(core)
+	oldCoreMinor := readCoreAPIMinorVersion(core)
 	fmt.Printf("Update found: SDK %s %s → %s, Core %s %s → %s\n", sdkRef, shortCommit(localSDKCommit), shortCommit(sdkRemote), coreRef, shortCommit(localCoreCommit), shortCommit(coreRemote))
 	if err := update([]string{"--project", project, "--ref", sdkRef, "--core-ref", coreRef}); err != nil {
 		return err
 	}
 	newAPI := readSDKAPIVersion(localSDK)
+	newMinor := readSDKAPIMinorVersion(localSDK)
 	newCoreAPI := readCoreAPI(core)
-	fmt.Printf("Updated SDK %s (API %d → %d) and Core %s (API %d → %d).\n", sdkRef, oldAPI, newAPI, coreRef, oldCoreAPI, newCoreAPI)
-	if newCoreAPI != 0 && newAPI != 0 && newCoreAPI != newAPI {
-		return fmt.Errorf("Core %s uses plugin API %d, but SDK %s still supports API %d. The SDK needs a contract update for this Core API; use an older coreRef or wait for the SDK update", coreRef, newCoreAPI, sdkRef, newAPI)
+	newCoreMinor := readCoreAPIMinorVersion(core)
+	fmt.Printf("Updated SDK %s (API %d.%d → %d.%d) and Core %s (API %d.%d → %d.%d).\n", sdkRef, oldAPI, oldMinor, newAPI, newMinor, coreRef, oldCoreAPI, oldCoreMinor, newCoreAPI, newCoreMinor)
+	if newCoreAPI != 0 && newAPI != 0 && (newCoreAPI != newAPI || newCoreMinor != newMinor) {
+		return fmt.Errorf("Core %s uses plugin API %d.%d, but SDK %s supports API %d.%d. The SDK needs a contract update for this Core API; use an older coreRef or wait for the SDK update", coreRef, newCoreAPI, newCoreMinor, sdkRef, newAPI, newMinor)
 	}
 	return nil
 }
@@ -387,10 +391,28 @@ func readSDKAPIVersion(localSDK string) int {
 	return cfg.CoreAPIVersion
 }
 
+func readSDKAPIMinorVersion(localSDK string) int {
+	var cfg sdkConfig
+	data, err := os.ReadFile(filepath.Join(localSDK, "sdk.json"))
+	if err != nil {
+		return 0
+	}
+	_ = json.Unmarshal(data, &cfg)
+	return cfg.CoreAPIMinorVersion
+}
+
 func readCoreAPI(core string) int {
 	schema, err := readCoreSchema(filepath.Join(core, "plugins", "api", "manifest.go"))
 	if err != nil {
 		return 0
 	}
 	return schema.APIVersion
+}
+
+func readCoreAPIMinorVersion(core string) int {
+	schema, err := readCoreSchema(filepath.Join(core, "plugins", "api", "manifest.go"))
+	if err != nil {
+		return 0
+	}
+	return schema.APIMinorVersion
 }

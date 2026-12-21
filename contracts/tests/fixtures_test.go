@@ -33,6 +33,25 @@ func (dataFixture) AddGameLaunch(context.Context, string, api.GameLaunchUpdate) 
 type consumerFixture struct{}
 
 func (consumerFixture) SetGameDataAPI(api.GameDataAPI) {}
+func (consumerFixture) SetPluginDataAPI(api.PluginDataAPI) {}
+func (consumerFixture) SetGameLibraryAPI(api.GameLibraryAPI) {}
+
+type pluginDataFixture struct{}
+
+func (pluginDataFixture) GetPluginData(context.Context) (api.PluginData, error) {
+	return api.PluginData{}, nil
+}
+func (pluginDataFixture) AddPluginData(context.Context, api.PluginDataUpdate) (api.PluginData, error) {
+	return api.PluginData{}, nil
+}
+
+type gameLibraryFixture struct{}
+
+func (gameLibraryFixture) GetGames(context.Context, g.GameQuery) (g.GamePage, error) {
+	return g.GamePage{}, nil
+}
+func (gameLibraryFixture) SyncLibrary(context.Context) (int, error) { return 0, nil }
+func (gameLibraryFixture) RemoveGames(context.Context, []string) (int, error) { return 0, nil }
 
 type loginFixture struct{}
 
@@ -40,7 +59,11 @@ func (loginFixture) Login(context.Context, storeapi.LoginUI) (storeapi.Credentia
 	return storeapi.Credentials{}, nil
 }
 
-type storeFixture struct{ api api.GameDataAPI }
+type storeFixture struct {
+	api api.GameDataAPI
+	data api.PluginDataAPI
+	library api.GameLibraryAPI
+}
 
 func (storeFixture) ID() string                                                 { return "contract-test" }
 func (storeFixture) Name() string                                               { return "Contract test" }
@@ -50,12 +73,20 @@ func (storeFixture) LaunchCommand(*g.Game) (string, []string, error)            
 func (storeFixture) InstallCommand(*g.Game) (string, []string, error)           { return "", nil, nil }
 func (storeFixture) UninstallCommand(*g.Game) (string, []string, error)         { return "", nil, nil }
 func (s *storeFixture) SetGameDataAPI(a api.GameDataAPI)                        { s.api = a }
+func (s *storeFixture) SetPluginDataAPI(a api.PluginDataAPI)                    { s.data = a }
+func (s *storeFixture) SetGameLibraryAPI(a api.GameLibraryAPI)                  { s.library = a }
 
 var (
 	_ api.ActionHandler       = actionFixture{}
 	_ api.GameDataAPI         = dataFixture{}
 	_ api.GameDataAPIConsumer = consumerFixture{}
+	_ api.PluginDataAPI         = pluginDataFixture{}
+	_ api.GameLibraryAPI       = gameLibraryFixture{}
+	_ api.PluginDataAPIConsumer = consumerFixture{}
+	_ api.GameLibraryAPIConsumer = consumerFixture{}
 	_ storeapi.StoreProvider  = (*storeFixture)(nil)
 	_ api.GameDataAPIConsumer = (*storeFixture)(nil)
+	_ api.PluginDataAPIConsumer = (*storeFixture)(nil)
+	_ api.GameLibraryAPIConsumer = (*storeFixture)(nil)
 	_ storeapi.LoginProvider  = loginFixture{}
 )

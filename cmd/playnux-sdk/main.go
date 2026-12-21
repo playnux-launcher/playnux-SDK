@@ -9,10 +9,11 @@ import (
 const sdkDirName = ".playnux-sdk"
 
 type sdkConfig struct {
-	Version        string `json:"version"`
-	CoreAPIVersion int    `json:"coreApiVersion"`
-	GoVersion      string `json:"goVersion"`
-	CoreRef        string `json:"coreRef"`
+	Version             string `json:"version"`
+	CoreAPIVersion      int    `json:"coreApiVersion"`
+	CoreAPIMinorVersion int    `json:"coreApiMinorVersion"`
+	GoVersion           string `json:"goVersion"`
+	CoreRef             string `json:"coreRef"`
 }
 
 type projectConfig struct {
