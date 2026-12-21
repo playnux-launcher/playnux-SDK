@@ -38,10 +38,12 @@ after replacing it.
 ```json
 {
   "apiVersion": 3,
+  "apiMinorVersion": 1,
   "id": "my-plugin",
   "name": "My Plugin",
   "version": "1.0.0",
   "description": "One sentence.",
+  "icon": "assets/icon.png",
   "kind": "utility",
   "capabilities": ["filesystem"],
   "settings": [{"key": "api_key", "secret": true, "required": true, "default": ""}],
@@ -57,7 +59,8 @@ after replacing it.
 
 | Field | Required | Rule |
 | --- | --- | --- |
-| `apiVersion` | yes | Contract version; use `3` for the current Playnux plugin API. |
+| `apiVersion` | yes | Contract major version; use `3` for the current Playnux plugin API. |
+| `apiMinorVersion` | no | Contract minor version; omission means `0`. API `3.0` and `3.1` are accepted by this SDK/Core, while future `3.2` and `4.0` are rejected. |
 | `id` | yes | Unique, lowercase, numbers, `.`, `-`, `_`. Immutable. |
 | `name` | yes | Up to 80 characters. |
 | `version` | yes | Exact SemVer, without a leading `v`. |
@@ -68,17 +71,21 @@ after replacing it.
 | `settings` | no | Stored setting keys: `{key, secret, required, default}`. System stores the values; the plugin page reads/writes them through the bridge. |
 | `screens` | no | Plugin screens hosted by System from an HTML `page` path (for example `pages/main.html`). No generated forms or tabs. |
 | `propertyTabs` | no | Additional tabs in a game's Properties dialog; each tab hosts an HTML `page` asset. |
-| `actions` | no | Declared operations callable with `Playnux.run("<id>.<action>", args)`. `type` is `plugin`, `search`, `login`, or `detect_account`. |
+| `actions` | no | Declared operations callable with `Playnux.run("<id>.<action>", args)`. `type` is `plugin`, `search`, `login`, `detect_account`, `import_installed`, `connect_account`, `configure_account`, `metadata_credentials`, `pick_artwork`, or `search_images`. Built-in Local games and Emulation actions use `plugin`. |
 | `menuActions` | no | Entries for the app logo dropdown (`location: "app"`) or the game context menu (`location: "game"`); each opens a screen or runs an action. |
 | `translations` | no | Plugin-owned labels keyed by locale and source text. |
 | `slots` | no | UI areas the plugin wants to occupy. |
 | `fields` | no | Extra values persisted per game, library, or plugin. |
+| `icon` | no | Plugin-owned image asset, for example `assets/icon.png`; shown by the System UI without an ID-specific icon rule. |
 | `entry`, `style`, `surface` | themes only | Frontend assets and the screen the theme changes. |
 
 The Go `Manifest()` must return the same identity fields, including
 `APIVersion: pluginapi.SupportedAPIVersion`. Playnux reads `plugin.json` before
-opening the `.so`, rejects a missing or newer `apiVersion`, and refuses a package
+opening the `.so`, rejects a missing or newer API version, and refuses a package
 whose id or version differs from the compiled plugin.
+When `icon` is present, include the image in the package and return the same
+relative path from `Manifest()`. The System UI serves it through
+`/plugin-page/<id>/<path>`.
 
 ```go
 func (p *Plugin) Manifest() pluginapi.Manifest {
@@ -166,8 +173,8 @@ Keep these four layers separate when building a plugin with pages:
 
 | Layer | What it is | Where it lives |
 | --- | --- | --- |
-| Backend Go API | Interfaces the Core calls and injects into the `.so`: `GameDataAPI` (`GetGameData`/`AddGameData`), `GameLaunchAPI` (`GetGameLaunch`/`AddGameLaunch`), `ActionHandler.RunAction`, store/artwork/filesystem contracts. Returns data/commands/errors, never HTML strings. | Plugin Go code + `pluginapi` contracts |
-| Page HTML API | `window.Playnux` inside the sandboxed page: `context`, `language`, `t`, `tokens`, `run`, `getGameData`/`addGameData`, `getGameLaunch`/`addGameLaunch`, `getPluginSettings`/`savePluginSettings`/`clearPluginSettings`, `pickGameExecutable`/`pickDirectory`, and optional `ui` components/`pickOne`. Typed by `contracts/plugin-page.d.ts`. | Plugin HTML/CSS/JS assets |
+| Backend Go API | Interfaces the Core injects into the `.so`: `PluginDataAPI` (`GetPluginData`/`AddPluginData`), `GameDataAPI` (`GetGameData`/`AddGameData`), `GameLibraryAPI`, `GameLaunchAPI`, `ActionHandler.RunAction`, and store/artwork/filesystem contracts. Returns data/commands/errors, never HTML strings. | Plugin Go code + `pluginapi` contracts |
+| Page HTML API | `window.Playnux` inside the sandboxed page: `context`, `language`, `t`, `tokens`, `run`, `getGameData`/`addGameData`, `getGameLaunch`/`addGameLaunch`, `getPluginSettings`/`addPluginSettings`, `pickGameExecutable`/`pickDirectory`, and optional `ui` components/`pickOne`. `addPluginSettings` receives `{values?, remove?}`; keys in `remove` are explicitly cleared. Typed by `contracts/plugin-page.d.ts`. | Plugin HTML/CSS/JS assets |
 | Manifest declarations | `plugin.json` (embedded and returned by `Manifest()`): identity, capabilities, settings, `screens[].page`, `propertyTabs[].page`, `menuActions`, action IDs. | `plugin.json` + `Manifest()` |
 | Core/System operations | Persisting game data, reading/writing launch configuration, executing launch/install/uninstall commands, authentication/session handling, hosting assets/frames/dialogs, theme tokens. | Playnux Core and UI |
 
@@ -181,23 +188,60 @@ the active theme tokens as `:root` variables in the page. See
 [Plugin page tokens](THEMES.md#plugin-page-tokens) and the
 [HTML page example](../templates/plugins/misc/example-page/).
 
+### Shared state and source-library operations
+
+Every plugin may implement `PluginDataAPIConsumer` to receive the generic
+`PluginDataAPI`. `GetPluginData` returns the plugin's own global JSON fields;
+`AddPluginData` merges fields, preserves omitted keys, and removes a key when
+its value is JSON `null`. The Core scopes these calls to the receiving plugin
+and stores the values in `plugin_data`; plugins never receive a database handle
+or another plugin's global values. Use `GameDataAPI` for per-game fields and
+`Settings` for manifest-declared user preferences or credentials.
+
+A plugin registered as a game source may also implement
+`GameLibraryAPIConsumer`. Its generic `GameLibraryAPI` can query games through
+`GetGames`, refresh its own source through `SyncLibrary`, and remove only
+internal game IDs owned by that source through `RemoveGames`. This is the same
+source lifecycle used for account-backed stores; it does not grant arbitrary
+database or filesystem access. Local discovery plugins should keep candidate
+discovery in their own code, persist the selected IDs in `PluginDataAPI`, then
+call `SyncLibrary` after selection changes. The source's `ListOwnedGames`
+returns the selected candidates for normal Core synchronization.
+
+The embedded Linux and Emulation providers use these same generic APIs. Older
+`local.selected`, `emulation.folders`, `emulation.folder_profiles`, and custom
+emulator records are copied into plugin-owned data at startup; legacy values
+are retained so an older build can still read them.
+
 | Token group | Examples |
 | --- | --- |
 | Colors | `--pnx-color-bg`, `--pnx-color-surface`, `--pnx-color-surface-soft`, `--pnx-color-text`, `--pnx-color-text-strong`, `--pnx-color-text-muted`, `--pnx-color-border`, `--pnx-color-accent`, `--pnx-color-accent-text`, `--pnx-color-error*`, `--pnx-color-success*`, `--pnx-color-warning*`, `--pnx-color-focus` |
 | Typography | `--pnx-font-family`, `--pnx-font-size-xs`…`xl`, `--pnx-font-weight-normal`, `--pnx-font-weight-strong`, `--pnx-line-height` |
-| Layout | `--pnx-space-1`…`8`, `--pnx-radius-sm`/`md`/`lg`/`pill`, `--pnx-control-height`, `--pnx-button-height`, `--pnx-focus-ring`, `--pnx-transition-fast` |
+| Layout and effects | `--pnx-space-1`…`8`, `--pnx-radius-sm`/`md`/`lg`/`pill`, `--pnx-control-height`, `--pnx-button-height`, `--pnx-focus-ring`, `--pnx-transition-fast`, `--pnx-effects-enabled` |
 | Classes | `.pnx-button` (`--primary`, `--ghost`, `--danger`), `.pnx-field` (`__label`, `__hint`, `__error`), `.pnx-input`, `.pnx-select`, `.pnx-textarea`, `.pnx-checkbox`, `.pnx-list`, `.pnx-card` (`__title`, `__subtitle`, `__body`, `__image`), `.pnx-status` (`--success`, `--error`), `dialog.pnx-picker` |
+
+The plugin page runtime (v1) also exposes `Playnux.reducedMotion` and sets
+`document.documentElement[data-reduced-motion]` when either the app setting or
+the OS accessibility preference requests reduced effects. In that state, the
+shared CSS removes transitions/animations, backdrop blur, filters and shadows,
+and restores a visible outline for focused controls. Use
+`var(--pnx-effects-enabled)` for plugin-owned optional decoration. `--pnx-*`
+tokens and `.pnx-*` helpers are the supported plugin-page styling surface;
+legacy `--system-*` variables remain implementation inputs to the token map,
+not a second plugin API. The setting does not promise to disable WebView GPU
+acceleration. Theme frames use the separate Theme Runtime v3 contract
+(`reducedEffects` and `data-reduced-effects`).
 
 ## Capabilities
 
 | Capability | Gives the plugin | Does not give |
 | --- | --- | --- |
-| `library` | Game list and synchronization. | Disk access. |
+| `library` | Source registration and synchronized game list through `GameLibraryAPI`. | Disk access. |
 | `launch` | Launch command. | A free shell. |
 | `install` | Exact installation command. | Downloading or running an installer itself. |
 | `uninstall` | Exact uninstallation command. | Deleting files itself. |
-| `local_library` | Local folders and selection. | Scanning the disk without the broker. |
-| `emulators` | Emulator catalog and profiles. | Running an emulator without a command. |
+| `local_library` | Declares a local game source; use generic `PluginDataAPI` and `GameLibraryAPI` for selection and sync. | Scanning the disk without the broker. |
+| `emulators` | Declares emulator-related behavior owned by that plugin. | Running an emulator without a command. |
 | `info` | Textual game metadata capability and enrichment UI. | Direct database access. |
 | `artwork` | Covers, backgrounds, logos, icons, including optional manual picker. | Writing image bytes to disk. |
 | `compatibility` | Marks per-game compatibility data and its UI slot. | Building HTML. |
@@ -220,8 +264,14 @@ Action IDs are namespaced with the plugin ID: `<id>.<action>`.
 | `search` | `ActionHandler.RunAction(ctx, actionID, args)` | JSON array of `UIOption` (`id`, `title`, optional `thumbnail`, `value`). |
 | `login` | Core store login for the plugin ID. | JSON `{"connected": true, "games": N}`. |
 | `detect_account` | Core account detection for the plugin ID. | JSON `{"account_id": "..."}`. |
+| `import_installed` | Core installed-only store import. | JSON `{"connected": true, "games": N}`. |
+| `connect_account` | Core connect by `{"account_id": "..."}`. | JSON `{"connected": true, "games": N}`. |
+| `configure_account` | Core save account `{"account_id", "api_key", "clear_key"}` and sync. | JSON `{"configured": true}`. |
+| `metadata_credentials` | Core save metadata `{"client_id", "api_key"}` credentials. | JSON `{"configured": true}`. |
+| `pick_artwork` | Plugin `ArtworkActionProvider.PickArtwork` with `{"game_id", "field", "query"}`. | JSON `{"status": "applied"}`. |
+| `search_images` | Core image search with `{"query", "transparent"}`. | JSON array of `WebImage` (`url`, `thumbnail`, `width`, `height`). |
 
-`Playnux.run` (page) and `Host.RunPluginAction` (System UI) are the only
+`Playnux.run` (page) and `Host.Run` (System UI) are the only
 execution path. The UI does not know what the plugin does; the plugin validates
 its own arguments and returns structured JSON. Core rejects IDs without the
 plugin namespace, actions not declared in the manifest, and malformed JSON.
@@ -249,8 +299,8 @@ vault. A plugin page edits values through the bridge:
 
 ```js
 const settings = await Playnux.getPluginSettings(); // { configured, values, saved }
-await Playnux.savePluginSettings({ account_id, api_key });
-await Playnux.clearPluginSettings();
+await Playnux.addPluginSettings({ values: { account_id, api_key } });
+await Playnux.addPluginSettings({ remove: ["api_key"] }); // explicit removal
 ```
 
 Saving store settings triggers the normal Core sync. The plugin page owns labels,

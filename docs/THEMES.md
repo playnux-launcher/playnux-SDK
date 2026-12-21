@@ -14,7 +14,7 @@ There are two theme shapes:
 
 | Shape | `plugin.json` | What it can change |
 | --- | --- | --- |
-| CSS only | `style: "theme.css"` | Colors and typography of the built-in interface, including the fixed dialogs. |
+| CSS only | `style: "theme.css"` | Colors and typography of the fixed Playnux screens (System dialogs, Settings, Properties). It does not draw the library. |
 | HTML frontend | `entry: "index.html"` and optional `style` | The whole library and Big Picture screen, inside an isolated frame; `style` optionally styles the fixed dialogs. |
 
 ## Package
@@ -27,6 +27,7 @@ remote runtime.
 ```json
 {
   "apiVersion": 3,
+  "apiMinorVersion": 1,
   "id": "my-theme",
   "name": "My Theme",
   "version": "1.0.0",
@@ -41,21 +42,22 @@ remote runtime.
 - `surface` is `app`, `big-picture`, or `both`; it decides which Appearance
   picker lists the theme.
 - `entry` is optional. Without it, the package is a CSS-only theme for the
-  built-in interface.
+  fixed Playnux screens; it provides the allowed palette tokens and does not
+  draw the library.
 - `style` is optional with an entry. It supplies the allowed color and
   typography tokens for the fixed System dialogs.
 - A theme cannot declare capabilities, settings, slots, or data fields. It is a
   presentation package, not a logic plugin.
 
-## Browser API v2
+## Browser API v3
 
 The theme sends messages to `parent` with `channel: "playnux:theme"`,
-`version: 2`, and a `type`. Accept messages only when `event.source === parent`
+`version: 3`, and a `type`. Accept messages only when `event.source === parent`
 and both the channel and the version match.
 
 ```js
 const CHANNEL = "playnux:theme";
-const VERSION = 2;
+const VERSION = 3;
 
 // Tell the host the frame is ready. The host shows the frame only after this
 // message, so attach every listener before sending it.
@@ -74,8 +76,16 @@ window.addEventListener("message", ({ source, data }) => {
 
   switch (data.type) {
     case "state":
-      // Full library snapshot, surface, text scale, and busy flag.
+      // Surface, text scale, busy flag and preferences (no library list).
       applyState(data);
+      break;
+    case "libraryChanged":
+      // Query the library again through request: "games".
+      loadGames();
+      break;
+    case "gamesUpdated":
+      // Patch the cached games that changed, or query again.
+      patchGames(data.games);
       break;
     case "gameDataResult":
       // Full game data plus all plugin namespaces for one selected game.
@@ -109,13 +119,49 @@ change, and while an operation starts or ends.
 | `surface` | string | `library` or `big-picture`. |
 | `textScale` | number | The user's interface scale, such as `1.4`. Use it as a multiplier, not as a pixel size. |
 | `busy` | boolean | `true` while Playnux is launching, installing, or uninstalling any game. Disable actions while busy. |
-| `reducedMotion` | boolean | `true` when the user disables transitions or the OS requests reduced motion. Themes should disable nonessential animations and transitions. |
+| `reducedEffects` | boolean | `true` when the user disables visual effects or the OS requests reduced motion. The shared runtime sets `data-reduced-effects` on the document root and exposes `--pn-effects-enabled: 0`. Themes should disable nonessential animation, blur, backdrop-filter, filters and shadows, while keeping focus and selection feedback legible. |
+| `notificationCount` | number | Count of retained System game notifications. Use it only to show a badge; notification history remains System-owned and opens with `action("notifications")`. |
+| `downloadProgress` | object, optional | Read-only System queue snapshot: `active`, `label`, current `item`, `total`, `finished`, `failures`, and optional `error`. Themes may display and locally dismiss a completed summary; the System owns queueing and execution. |
 | `language` | string | The interface language, `en` or `pt-BR`. Present since the runtime shipped. |
 | `themeId` | string | The package id, such as `steam-theme`. Empty in the development preview. |
 | `preferences` | object | The small JSON object this theme stored, or `{}`. See *Theme preferences*. |
-| `games` | array | Public game records, described below. |
 
-Each game has this public shape:
+### Reduced effects and solid surfaces
+
+The shared theme runtime sets `--pn-effects-enabled` to `0` and adds
+`data-reduced-effects` to the document root when the user or operating system
+requests reduced effects. `reducedEffects` and `data-reduced-effects` are the public contract. In that mode its built-in toast, keyboard keys,
+settings drawer, search panel, and their scrims switch from translucent fills
+to opaque surface tokens. It also disables transitions, animation, blur,
+filters, and shadows for the shared runtime elements.
+
+Themes can use `--pn-effects-enabled` in their own CSS to disable optional
+effects. Themes that customize translucent runtime surfaces should provide
+matching solid companions so the reduced mode preserves their palette:
+
+```css
+:root {
+  --pn-surface: rgba(12, 19, 26, .94);
+  --pn-surface-raised: rgba(255, 255, 255, .08);
+  --pn-surface-hover: rgba(255, 255, 255, .16);
+  --pn-surface-solid: #0c131a;
+  --pn-surface-raised-solid: #20272e;
+  --pn-surface-hover-solid: #303b46;
+  --pn-overlay-solid: #090e13;
+  --pn-overlay-strong-solid: #090e13;
+  --pn-surface-input-solid: #080c10;
+}
+```
+
+The solid companions are optional; the runtime supplies dark neutral defaults
+when they are omitted. A theme's own CSS is outside the shared runtime's
+control, so custom translucent panels, overlays, and effects must also respond
+to `data-reduced-effects` or `--pn-effects-enabled` themselves. Keep focus and
+selection states visible when simplifying those styles.
+
+The state message does not carry the library. A theme queries the games it
+needs with `request: "games"` (or `getGames()` from the shared runtime) and
+refreshes on `libraryChanged`/`gamesUpdated`. Each game has this public shape:
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -159,9 +205,11 @@ against the current library and manifest.
 - `launchReason` explains a blocked launch in the user's language and may be
   empty when launching works.
 
-Search, filters, selection, and navigation are local to the theme. Treat every
-string and description as untrusted text; insert it with `textContent`, never
-with `innerHTML`.
+Search, filters and sorting are Core queries through `getGames`: themes must
+not require a full-library snapshot or reproduce business filters locally.
+Selection, layout and navigation stay local to the theme. Treat every string
+and description as untrusted text; insert it with `textContent`, never with
+`innerHTML`.
 
 ### Sending an action
 
@@ -186,6 +234,10 @@ sendAction("launch", game.id);
 | `properties` | `gameId` | Opens the native Playnux properties dialog. |
 | `addGame` | — | Opens the native Add game dialog. |
 | `settings` | — | Opens the fixed Appearance settings. |
+| `syncAll` | — | Asks the System UI to synchronize connected libraries. |
+| `metadata` | — | Opens the System metadata download dialog. |
+| `plugins` | — | Opens plugin management in System settings. |
+| `updates` | — | Opens the System update check. |
 | `store` | — | Opens the fixed Plugin Store. |
 | `installed` | — | Opens the fixed Installed plugins screen. |
 | `notifications` | — | Opens Playnux notification history. |
@@ -272,6 +324,42 @@ no source is available. Match both IDs before using the result and ignore stale
 responses after selection changes. The runtime's `getTrailerSources()` wraps
 this request and resolves to empty arrays/strings on timeout or invalid game.
 
+The raw bridge also accepts `request: "games"` and the shared runtime wraps it
+as `getGames(options)`. `options` accepts `search`, `fields`, `filters`, `sort`
+(`field`, `order`), `limit` and `offset`. Filters have `installed`, `favorite`,
+`recent`, `source` (array of source ids), plus nested `all`/`any` (arrays of
+filters) and `not` (one filter). The host drops `hidden`, so themes never
+receive hidden games. The answer is a `gamesResult` message with `requestId`
+and either `result` (`items`, `total`, `limit`, `offset`, `counts`, `sources`)
+or `error`. Each item uses the public game shape below, narrowed by `fields`
+when requested. Match the `requestId` before using a response. When games
+change, the host sends `gamesUpdated` with the changed items and
+`libraryChanged` when the visible query result may have changed; re-query
+instead of expecting a new full snapshot.
+
+Themes can request executable game-context menu entries with
+`getGameActions(gameId)`. The host verifies that the game exists and is not
+hidden, then reads installed plugin manifests locally and returns at most 64
+small entries:
+
+```ts
+const actions = await bridge.getGameActions(game.id);
+// [{ id, label, pluginId, actionId?, screenId?, location: "game" }]
+const item = actions[0];
+if (item.actionId) await bridge.run(item.actionId, { gameId: game.id });
+else if (item.screenId) await bridge.openPluginPage(item.pluginId, item.screenId, game.id);
+```
+
+Only enabled, loaded plugins' `menuActions` with `location: "game"` are
+included, capped at 64. An entry contains exactly one of `actionId` (which must
+reference a declared action) or `screenId` (which must reference a declared
+game-scoped page). `run()` executes action entries. `openPluginPage()` asks the
+host to open screen entries in the native System dialog; the host rechecks that
+the plugin declared that page for a game menu before opening it. The plugin
+page remains System-owned and is not rendered inside the theme. The response
+never includes the manifest, settings, or credentials. Labels use the active
+interface language, then English, then the manifest label.
+
 Match both IDs before rendering, so a slow response cannot replace data for a
 newer selection. An `error` property on `gameDataResult` means the read failed.
 An empty `plugins` object means no plugin has saved extra data for that game.
@@ -307,24 +395,28 @@ clip.
 Playnux ships a runtime that owns the parts every theme used to rewrite: the
 bridge envelope, controller and keyboard input, focus navigation, controller
 glyphs, the theme settings drawer, the on-screen keyboard, locale formatting,
-filtering and sorting, and preference persistence. A theme keeps its markup,
+sorting helpers, and preference persistence. A theme keeps its markup,
 layout, animation, and skin; it loads the runtime with two tags:
 
 ```html
-<link rel="stylesheet" href="/theme-runtime/v2/playnux-theme.css">
-<script src="/theme-runtime/v2/playnux-theme.js"></script>
+<link rel="stylesheet" href="/theme-runtime/v3/playnux-theme.css">
+<script src="/theme-runtime/v3/playnux-theme.js"></script>
 ```
 
-The v2 contract is served from `/theme-runtime/v2/`. Themes built for bridge v1
-must update to v2; Playnux falls back to its built-in interface when an installed
-theme does not complete the v2 ready handshake. This bridge version is separate
-from `plugin.json` `apiVersion`, which versions plugin contracts. The runtime is
-a classic script assigned to `window.PlaynuxTheme`; a sandboxed frame has an
-opaque origin, so a module script would be a cross-origin request. It is served
-by Playnux itself, next to the built-in interface, and the frame's CSP allows it.
+The v3 contract is served from `/theme-runtime/v3/`. Themes built for an older
+bridge version must update to v3. If a selected HTML theme has no valid entry or
+does not complete the v3 ready handshake, Playnux shows the System recovery
+panel instead of an empty surface. This bridge version is separate from
+`plugin.json` `apiVersion`, which versions plugin contracts. The runtime is a
+classic script assigned to `window.PlaynuxTheme`; a sandboxed frame has an opaque
+origin, so a module script would be a cross-origin request. It is served by
+Playnux itself, next to the built-in Playnux Dark theme package, and the frame's
+CSP allows it.
 
-The runtime is additive. Everything in *Browser API v2* stays normative and
-works without it; the runtime never replays or reorders host messages.
+The runtime is additive. Everything in *Browser API v3* stays normative and
+works without it; the runtime never replays or reorders host messages. Library
+views query Core through `getGames` and subscribe to `onGamesUpdated` and
+`onLibraryChanged`; the runtime no longer publishes a full-library snapshot.
 
 ```js
 const { bridge, input, nav, glyphs, data, settings, keyboard, ui, i18n } = window.PlaynuxTheme;
@@ -332,8 +424,8 @@ const { bridge, input, nav, glyphs, data, settings, keyboard, ui, i18n } = windo
 
 | Member | What it does |
 | --- | --- |
-| `bridge.connect(options)` | Validates inbound messages, publishes the state, and wraps `ready`, `action`, `request`, trailer-source requests, and preference messages. Options: `ownsBigPictureControls`, `onState`, `onActionResult`, `onPreferences`, `onOpen`. Returns `ready()`, `action(name, gameId, extra)`, `getGameData(gameId)`, `addGameData(gameId, update)`, `getGameLaunch(gameId)`, `addGameLaunch(gameId, update)`, `run(actionID, args?)`, `getTrailerSources(gameId, highQuality?)`, `state()`, `language()`, and `preferences`. |
-| `bridge.selectedGame(state, id)` | Looks a game up in the published snapshot. |
+| `bridge.connect(options)` | Validates inbound messages, publishes the state, and wraps `ready`, `action`, `request`, trailer-source requests, artwork optimization, and preference messages. Options: `ownsLibraryControls`, `ownsBigPictureControls`, `onState`, `onGamesUpdated`, `onLibraryChanged`, `onActionResult`, `onPreferences`, `onOpen`. Set a controls flag only when the theme supplies equivalent controls for that surface. Returns `ready()`, `action(name, gameId, extra)`, `getGameData(gameId)`, `addGameData(gameId, update)`, `getGameLaunch(gameId)`, `addGameLaunch(gameId, update)`, `run(actionID, args?)`, `getGames(options?)`, `getTrailerSources(gameId, highQuality?)`, `optimizedArtwork(path, pixels, fitType?)`, `getPreferences()`, `addPreferences(values)`, `state()`, `language()`, and `preferences`. |
+| `bridge.selectedGame(state, id)` | Looks a game up in an optional local cache (`state.games` is not sent by the host). |
 | `input.readPad(bindings?)` | Snapshot of the first pad on the standard mapping, with a `0.55` stick dead zone. |
 | `input.createInput({ onAction, onRepeat, isActive })` | Merges pad and keyboard into one action stream with edge detection and key repeat. Actions: `left`, `right`, `up`, `down`, `accept`, `back`, `cancel`, `menu`, `view`, `options`, `leftShoulder`, `rightShoulder`, `leftTrigger`, `rightTrigger`, `leftStick`. Also `input.readPad`, `input.actionsOf`, `input.bindKeys`, `input.DEFAULT_KEYS`, `input.STANDARD_BINDINGS`. |
 | `nav.stepGrid(index, length, columns, direction)` | Pure row-major walk over a grid. `nav.gridColumns(node)` reads the resolved column count from CSS. |
@@ -469,14 +561,17 @@ library views, details, plugin data, and the settings drawer on top of it.
 
 ### Plugin page tokens
 
-Plugin pages hosted by the System use a separate `--pnx-*` token set so they
-follow the active theme without depending on the theme runtime's `--pn-*`
-names. The host injects the active theme's CSS custom properties into the page
-and the shared runtime maps them: `--pnx-color-bg/surface/text/text-muted/border/
-accent/error/success`, `--pnx-space-*`, `--pnx-radius-*`, `--pnx-font-*`, and
-control sizing/state tokens. Themes keep their current `--pn-*` and `--system-*`
-definitions; no existing theme needs changes. The page may override `--pnx-*`
-tokens or ignore the SDK components. See [Plugin pages](CONTRACTS.md#plugin-pages).
+Plugin pages hosted by the System use a separate, public `--pnx-*` token set so
+they follow the active System palette without depending on theme-runtime
+`--pn-*` names. The host injects the active palette and the plugin runtime maps
+it to semantic background/surface/text/border/accent/status, spacing, radius,
+typography, control sizing, focus and state tokens. Existing names are
+backwards-compatible; plugin pages may override them. New public tokens and
+`.pnx-*` components should be documented here before consumers rely on them.
+The host also exposes the reduced-effects policy through
+`data-reduced-effects` and `--pn-effects-enabled`; plugin pages should honor it
+for their own optional decoration. The application does not guarantee that CSS
+can disable WebView GPU acceleration. See [Plugin pages](CONTRACTS.md#plugin-pages).
 
 ## Fixed System screens
 
@@ -486,7 +581,9 @@ or controls. An HTML theme may declare `style` to provide the allowed color and
 typography tokens for those fixed dialogs; structure, field behavior, and the
 settings list always remain the System's.
 
-A CSS-only theme continues to style the built-in interface exactly as before.
+A CSS-only theme supplies the allowed palette tokens for the fixed System
+screens. The library and Big Picture are drawn by the selected HTML theme
+(Playnux Dark by default).
 
 ## Big Picture
 
@@ -509,12 +606,12 @@ A theme that provides its own Big Picture menu should send
 `ownsBigPictureControls: true` and keep a visible Settings action and an Exit
 action.
 
-## What API v2 supports
+## What API v3 supports
 
-| Capability | Public in API v2 |
+| Capability | Public in API v3 |
 | --- | --- |
 | List, Grid, and Big Picture layout and navigation | Yes — the theme owns all three. |
-| Search, filters, and selection | Yes — filter the public game snapshot locally. |
+| Search, filters, sorting and selection | Yes — query Core with `getGames`; keep selection local. |
 | Game metadata, scores, playtime, and artwork | Yes. |
 | Installed, favorite, hidden, and custom state | Yes. |
 | Launch, install, and uninstall availability | Yes — through `capabilities`. |
@@ -522,13 +619,14 @@ action.
 | Properties, Add game, Settings, Plugin Store, Installed, notifications | Yes — the native screens open. |
 | Game and plugin data | Yes — `getGameData(gameId)` returns the standard game fields and all plugin namespaces for that game; `addGameData`, `getGameLaunch`, and `addGameLaunch` edit saved data without starting games. |
 | Plugin actions | Yes — `run(actionID, args?)` calls a manifest-declared action with the `<pluginID>.<action>` ID and structured JSON; theme shell actions keep their existing API. |
+| Game-context plugin menu entries | Yes — `getGameActions(gameId)` returns allowlisted actions and page links for visible games; `run()` executes actions and `openPluginPage()` opens declared pages in the System UI. |
 | Trailer sources | Yes — `bridge.getTrailerSources(gameId, highQuality?)` returns available direct URLs and/or a validated local YouTube player URL. Themes control whether trailers are enabled and own playback and cleanup. |
 | Big Picture window and full-screen transition | Yes — the host controls it. |
 | Store sync, login, metadata enrichment, artwork picker | No — System screens. |
 | Launch options, Proton runner, command arguments | No — native Properties. |
-| Install/download progress stream | No — the API exposes `busy` and `operation`, not progress events. |
+| Install/download progress | Yes — the read-only `downloadProgress` snapshot in `state` shows the System queue; the System owns queueing and execution. |
 | Library-level plugin fields and plugin settings | No — themes receive data for the selected game only. |
-| Server-side search or paging for themes | No — themes receive the current snapshot and filter locally. |
+| Server-side search or paging for themes | Yes — `getGames({ search, filters, sort, limit, offset })`. |
 | Persistent theme storage | Yes — through the runtime's `preferences` message; the host stores one small object per theme. |
 | Native window controls beyond entering/exiting Big Picture | No. |
 | Direct Wails, Core, filesystem, or credential access | Never. |

@@ -14,10 +14,11 @@ full contract.
 - **Artwork and game metadata.** It shows covers, backdrop, name, source,
   installation state, release year, playtime, genres, and the public
   description.
-- **Selection and local search.** Search filters the current library snapshot,
-  Enter folds the keyboard away and moves focus onto the results, and closing
-  the search clears the query so the library is never left filtered behind it.
-  Selection requests the complete game data view for that game.
+- **Selection and search.** Search and filters are Core queries through
+  `getGames`; the theme keeps only the pages it shows. Enter folds the keyboard
+  away and moves focus onto the results, and closing the search clears the query
+  so the library is never left filtered behind it. Selection requests the
+  complete game data view for that game.
 - **Available actions only.** Play, Install, and Uninstall appear only when the
   host's `capabilities` allow them. Properties opens the native dialog. The
   header also opens the native Add game, Plugin Store, Installed, and Settings
@@ -34,7 +35,7 @@ full contract.
   the host to enter or leave Big Picture; the host owns the native window and
   full screen.
 - **The shared runtime.** `index.html` loads
-  `/theme-runtime/v2/playnux-theme.js` and `.css` before the theme files. The
+  `/theme-runtime/v3/playnux-theme.js` and `.css` before the theme files. The
   runtime handles the bridge handshake, controller and keyboard input, grid
   navigation, controller glyphs, the settings drawer, the on-screen keyboard,
   the search overlay, locale formatting, and filter/sort helpers. Big Picture

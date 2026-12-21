@@ -22,7 +22,7 @@ plugin does not open the database or access the selected folder directly.
 
 ## Try it
 
-Copy this example into your project's `misc/` folder and adapt it. Run
+Copy this example into your project's `plugins/<id>/` folder (for example `plugins/game-data-example/`) and adapt it. Run
 `make test` from your project root. Configure **Profile folder** with a folder
 containing JSON files, then open a game to inspect the example fields.
 

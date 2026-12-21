@@ -12,14 +12,15 @@ CSS and JavaScript inline, which the theme CSP allows.
 | --- | --- |
 | `plugin.json` with `kind: "theme"` and `entry` | `plugin.json` |
 | Send `ready` after attaching the listener | end of the script |
-| Accept only `channel: "playnux:theme"`, `version: 2`, `source === parent` | message listener |
-| Render the public game snapshot | `render(games)` |
+| Accept only `channel: "playnux:theme"`, `version: 3`, `source === parent` | message listener |
+| Query the library through `request: "games"` | `loadGames()` |
+| Refresh on `libraryChanged`/`gamesUpdated` | message listener |
 | Send a validated `launch` or `install` action | `primaryAction(game)` |
 | Insert untrusted text with `textContent` | `render(games)` |
 
 It does not implement Big Picture and does not use the shared runtime; the
-[`../minimal-big-picture`](../big-picture/) example adds controller
-navigation, glyphs, the keyboard, and search on top of the runtime.
+[`../big-picture`](../big-picture/) example adds controller navigation, glyphs,
+the keyboard, and search on top of the runtime.
 
 ## Run it
 

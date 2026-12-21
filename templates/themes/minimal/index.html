@@ -33,17 +33,23 @@
       It proves the whole contract in one file:
         1. attach the listener, then send `ready` (the host reveals the frame
            only after that message);
-        2. accept `state` and render the public game snapshot;
-        3. send `action` for launch/install and let the host validate it.
+        2. accept `state` and query the library with `request: "games"`;
+        3. refresh on `libraryChanged`/`gamesUpdated`;
+        4. send `action` for launch/install and let the host validate it.
     -->
     <script>
       const CHANNEL = "playnux:theme";
-      const VERSION = 2;
+      const VERSION = 3;
 
       const listNode = document.getElementById("games");
       const countNode = document.getElementById("count");
       const emptyNode = document.getElementById("empty");
       const statusNode = document.getElementById("status");
+
+      let games = [];
+      let libraryRequest = 0;
+      let total = 0;
+      const rows = new Map();
 
       function send(message) {
         parent.postMessage({ channel: CHANNEL, version: VERSION, ...message }, "*");
@@ -62,33 +68,88 @@
         else statusNode.textContent = capabilities.launchReason || "No action is available for this game.";
       }
 
-      function render(games) {
+      function loadGames() {
+        const requestId = `library-${++libraryRequest}`;
+        send({ type: "request", request: "games", requestId, query: { sort: { field: "name", order: "asc" } } });
+      }
+
+      function render() {
         // Game text is untrusted: textContent only, never innerHTML.
-        countNode.textContent = `${games.length} ${games.length === 1 ? "game" : "games"}`;
+        countNode.textContent = `${games.length} of ${total} ${total === 1 ? "game" : "games"}`;
         emptyNode.hidden = games.length !== 0;
-        listNode.replaceChildren(...games.map((game) => {
-          const item = document.createElement("li");
-          const button = document.createElement("button");
-          button.type = "button";
-          const name = document.createElement("span");
-          name.textContent = game.name;
-          const meta = document.createElement("small");
-          meta.textContent = `${game.source || "Library"} · ${game.installed ? "Installed" : "Not installed"}`;
-          button.append(name, meta);
-          button.addEventListener("click", () => primaryAction(game));
-          item.append(button);
-          return item;
-        }));
+        const ids = new Set(games.map((game) => game.id));
+        for (const [id, row] of rows) {
+          if (ids.has(id)) continue;
+          row.remove();
+          rows.delete(id);
+        }
+        const ordered = games.map((game) => {
+          let row = rows.get(game.id);
+          if (!row) {
+            row = document.createElement("li");
+            const button = document.createElement("button");
+            button.type = "button";
+            const name = document.createElement("span");
+            const meta = document.createElement("small");
+            button.append(name, meta);
+            button.addEventListener("click", () => {
+              const current = games.find((item) => item.id === row.dataset.id);
+              if (current) primaryAction(current);
+            });
+            row.append(button);
+            rows.set(game.id, row);
+          }
+          row.dataset.id = game.id;
+          row.querySelector("button").dataset.id = game.id;
+          row.querySelector("span").textContent = game.name;
+          row.querySelector("small").textContent = `${game.source || "Library"} · ${game.installed ? "Installed" : "Not installed"}`;
+          return row;
+        });
+        if (ordered.some((row, index) => listNode.children[index] !== row)) {
+          const focusedID = listNode.contains(document.activeElement) ? document.activeElement.dataset.id : "";
+          listNode.replaceChildren(...ordered);
+          const target = focusedID && listNode.querySelector(`[data-id="${CSS.escape(focusedID)}"]`)
+            || listNode.querySelector(`[data-id="${CSS.escape(games.find((game) => game.id === focusedID)?.id || "")}"]`);
+          target?.focus({ preventScroll: true });
+        }
       }
 
       window.addEventListener("message", ({ source, data }) => {
         if (source !== parent) return;
         if (data?.channel !== CHANNEL || data.version !== VERSION) return;
-        if (data.type === "state") render(Array.isArray(data.games) ? data.games : []);
+        if (data.type === "state") {
+          if (!total && !games.length) loadGames();
+          return;
+        }
+        if (data.type === "libraryChanged") {
+          loadGames();
+          return;
+        }
+        if (data.type === "gamesUpdated" && Array.isArray(data.games)) {
+          if (data.games.some((game) => game.hidden)) {
+            loadGames();
+            return;
+          }
+          const byID = new Map(data.games.map((game) => [game.id, game]));
+          if (data.games.some((game) => !games.some((item) => item.id === game.id)
+            || String(games.find((item) => item.id === game.id)?.name || "") !== String(game.name || ""))) {
+            loadGames(); // Core decides membership and order for new/renamed rows.
+            return;
+          }
+          games = games.map((game) => byID.get(game.id) ?? game);
+          render();
+          return;
+        }
+        if (data.type === "gamesResult" && data.requestId === `library-${libraryRequest}` && data.result) {
+          games = Array.isArray(data.result.items) ? data.result.items : [];
+          total = Number(data.result.total) || 0;
+          render();
+        }
       });
 
       // Last: no state message can arrive before the listener exists.
       send({ type: "ready" });
+      loadGames();
     </script>
   </body>
 </html>

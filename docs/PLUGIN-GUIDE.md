@@ -89,9 +89,10 @@ repository.
 
 ## Publish a package
 
-Publishing happens only in GitHub Actions (`.github/workflows/release.yml`);
-do not build or publish releases locally. Locally you only edit your code,
-update `plugin.json` / `README.md`, and run `make test`.
+Publishing happens only in GitHub Actions (`.github/workflows/release.yml`).
+Locally you edit your code, update `plugin.json` / `README.md`, and run
+`make test`. You can run `make release` locally to test packaging; it writes
+`dist/` and does not publish anything.
 
 `.github/workflows/release.yml` runs on pushes to `main` and on manual
 dispatch. When a package has a new `plugin.json` version (not yet tagged as

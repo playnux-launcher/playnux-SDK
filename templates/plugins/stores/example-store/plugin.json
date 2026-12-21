@@ -1,15 +1,1 @@
-{
-  "apiVersion": 3,
-  "capabilities": [
-    "library",
-    "launch",
-    "install",
-    "uninstall",
-    "local_library"
-  ],
-  "description": "A local demo store with two games and safe lifecycle commands.",
-  "id": "store-example",
-  "kind": "store",
-  "name": "Store Example",
-  "version": "1.1.0"
-}
+{"apiVersion":3,"capabilities":["library","launch","install","uninstall","local_library"],"description":"A local demo store with two games and safe lifecycle commands.","id":"store-example","kind":"store","name":"Store Example","version":"1.1.0","apiMinorVersion":1}
