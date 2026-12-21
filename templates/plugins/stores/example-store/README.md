@@ -19,7 +19,7 @@ working directory instead of giving every store arbitrary shell access.
 
 ## Try it
 
-Copy this example into your project's `stores/` folder and adapt it.
+Copy this example into your project's `plugins/<id>/` folder (for example `plugins/store-example/`) and adapt it.
 Run `make test` from your project root. The SDK checks your manifests and Go
 contracts; it does not install this example into Playnux.
 

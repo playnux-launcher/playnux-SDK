@@ -1,10 +1,1 @@
-{
-  "apiVersion": 3,
-  "description": "A minimal List, Grid, and Big Picture interface for the public Playnux theme API.",
-  "entry": "index.html",
-  "id": "theme-example",
-  "kind": "theme",
-  "name": "Example Theme",
-  "surface": "both",
-  "version": "1.1.2"
-}
+{"apiVersion":3,"description":"A minimal List, Grid, and Big Picture interface for the public Playnux theme API.","entry":"index.html","id":"theme-example","kind":"theme","name":"Example Theme","surface":"both","version":"1.1.2","apiMinorVersion":1}

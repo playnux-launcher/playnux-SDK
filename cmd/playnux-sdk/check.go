@@ -41,8 +41,8 @@ func checkProject(project, core, sdk string) error {
 	if err != nil {
 		return err
 	}
-	if actual.APIVersion != config.CoreAPIVersion {
-		return fmt.Errorf("Core supports plugin API %d, but this SDK's contract suite is API %d. Update the devkit with `make sdk-update SDK_REF=main` from the project root, then run tests again", actual.APIVersion, config.CoreAPIVersion)
+	if actual.APIVersion != config.CoreAPIVersion || actual.APIMinorVersion != config.CoreAPIMinorVersion {
+		return fmt.Errorf("Core supports plugin API %d.%d, but this SDK's contract suite is API %d.%d. Update the devkit with `make sdk-update SDK_REF=main` from the project root, then run tests again", actual.APIVersion, actual.APIMinorVersion, config.CoreAPIVersion, config.CoreAPIMinorVersion)
 	}
 	if err := compareCoreSchema(filepath.Join(sdk, "contracts", "core.json"), actual); err != nil {
 		return err
@@ -53,7 +53,7 @@ func checkProject(project, core, sdk string) error {
 	}
 	ids := map[string]string{}
 	for _, file := range packages {
-		manifest, err := validateManifest(file, config.CoreAPIVersion)
+		manifest, err := validateManifest(file, config.CoreAPIVersion, config.CoreAPIMinorVersion)
 		if err != nil {
 			return err
 		}
@@ -66,18 +66,19 @@ func checkProject(project, core, sdk string) error {
 	if len(packages) == 0 {
 		fmt.Println("No plugin/theme manifests yet; Core contract checks passed.")
 	} else {
-		fmt.Printf("✓ checked %d plugin/theme manifests and Core API %d\n", len(packages), actual.APIVersion)
+		fmt.Printf("✓ checked %d plugin/theme manifests and Core API %d.%d\n", len(packages), actual.APIVersion, actual.APIMinorVersion)
 	}
 	return nil
 }
 
 type coreSchema struct {
-	APIVersion   int      `json:"apiVersion"`
-	Kinds        []string `json:"kinds"`
-	Surfaces     []string `json:"surfaces"`
-	Capabilities []string `json:"capabilities"`
-	Entities     []string `json:"entities"`
-	ValueTypes   []string `json:"valueTypes"`
+	APIVersion      int      `json:"apiVersion"`
+	APIMinorVersion int      `json:"apiMinorVersion"`
+	Kinds           []string `json:"kinds"`
+	Surfaces        []string `json:"surfaces"`
+	Capabilities    []string `json:"capabilities"`
+	Entities        []string `json:"entities"`
+	ValueTypes      []string `json:"valueTypes"`
 }
 
 func readCoreSchema(manifestPath string) (coreSchema, error) {
@@ -92,6 +93,12 @@ func readCoreSchema(manifestPath string) (coreSchema, error) {
 	}
 	version := 0
 	_, _ = fmt.Sscanf(api[1], "%d", &version)
+	minorMatch := regexp.MustCompile(`const SupportedAPIMinorVersion\s*=\s*(\d+)`).FindStringSubmatch(source)
+	if len(minorMatch) != 2 {
+		return coreSchema{}, fmt.Errorf("cannot find SupportedAPIMinorVersion in %s", manifestPath)
+	}
+	minor := 0
+	_, _ = fmt.Sscanf(minorMatch[1], "%d", &minor)
 	values := func(kind string) []string {
 		re := regexp.MustCompile(`(?m)^\s*\w+\s+` + regexp.QuoteMeta(kind) + `\s*=\s*"([^"]+)"`)
 		matches := re.FindAllStringSubmatch(source, -1)
@@ -101,7 +108,7 @@ func readCoreSchema(manifestPath string) (coreSchema, error) {
 		}
 		return out
 	}
-	return coreSchema{APIVersion: version, Kinds: values("Kind"), Surfaces: values("Surface"), Capabilities: values("Capability"), Entities: values("Entity"), ValueTypes: values("ValueType")}, nil
+	return coreSchema{APIVersion: version, APIMinorVersion: minor, Kinds: values("Kind"), Surfaces: values("Surface"), Capabilities: values("Capability"), Entities: values("Entity"), ValueTypes: values("ValueType")}, nil
 }
 
 func compareCoreSchema(pinPath string, actual coreSchema) error {
@@ -120,7 +127,7 @@ func compareCoreSchema(pinPath string, actual coreSchema) error {
 }
 
 func sameSchema(a, b coreSchema) bool {
-	return a.APIVersion == b.APIVersion && equalStrings(a.Kinds, b.Kinds) && equalStrings(a.Surfaces, b.Surfaces) && equalStrings(a.Capabilities, b.Capabilities) && equalStrings(a.Entities, b.Entities) && equalStrings(a.ValueTypes, b.ValueTypes)
+	return a.APIVersion == b.APIVersion && a.APIMinorVersion == b.APIMinorVersion && equalStrings(a.Kinds, b.Kinds) && equalStrings(a.Surfaces, b.Surfaces) && equalStrings(a.Capabilities, b.Capabilities) && equalStrings(a.Entities, b.Entities) && equalStrings(a.ValueTypes, b.ValueTypes)
 }
 
 func equalStrings(a, b []string) bool {
@@ -136,15 +143,16 @@ func equalStrings(a, b []string) bool {
 }
 
 type packageManifest struct {
-	ID           string   `json:"id"`
-	Name         string   `json:"name"`
-	Version      string   `json:"version"`
-	APIVersion   int      `json:"apiVersion"`
-	Kind         string   `json:"kind"`
-	Capabilities []string `json:"capabilities"`
-	Entry        string   `json:"entry"`
-	Style        string   `json:"style"`
-	Surface      string   `json:"surface"`
+	ID              string   `json:"id"`
+	Name            string   `json:"name"`
+	Version         string   `json:"version"`
+	APIVersion      int      `json:"apiVersion"`
+	APIMinorVersion int      `json:"apiMinorVersion"`
+	Kind            string   `json:"kind"`
+	Capabilities    []string `json:"capabilities"`
+	Entry           string   `json:"entry"`
+	Style           string   `json:"style"`
+	Surface         string   `json:"surface"`
 }
 
 func findManifests(project, sdk string) ([]string, error) {
@@ -172,7 +180,7 @@ func findManifests(project, sdk string) ([]string, error) {
 var idPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{1,63}$`)
 var semverPattern = regexp.MustCompile(`^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$`)
 
-func validateManifest(file string, api int) (packageManifest, error) {
+func validateManifest(file string, api int, minor ...int) (packageManifest, error) {
 	data, err := os.ReadFile(file)
 	if err != nil {
 		return packageManifest{}, err
@@ -190,8 +198,12 @@ func validateManifest(file string, api int) (packageManifest, error) {
 	if !semverPattern.MatchString(m.Version) {
 		return m, fmt.Errorf("%s: version must be SemVer", file)
 	}
-	if m.APIVersion != api {
-		return m, fmt.Errorf("%s: apiVersion must be %d", file, api)
+	maxMinor := 0
+	if len(minor) > 0 {
+		maxMinor = minor[0]
+	}
+	if m.APIVersion != api || m.APIMinorVersion < 0 || m.APIMinorVersion > maxMinor {
+		return m, fmt.Errorf("%s: plugin requires API %d.%d, but this SDK supports up to %d.%d", file, m.APIVersion, m.APIMinorVersion, api, maxMinor)
 	}
 	allowedKinds := map[string]bool{"store": true, "metadata": true, "compatibility": true, "utility": true, "theme": true}
 	if !allowedKinds[m.Kind] {

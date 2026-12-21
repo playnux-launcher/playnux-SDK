@@ -9,8 +9,9 @@ checkout, and build output are ignored; their contract tests and SDK source are
 fetched by CI.
 
 Each plugin or theme declares its own SemVer in `plugin.json`. Before a package
-release, bump that version, update its README, and run `make test`. The project
-workflow checks code and contracts; it does not publish a release or submit a
+release, bump that version, update its README, and run `make test`. The
+`playnux-sdk.yml` workflow checks code and contracts; the separate `release.yml`
+workflow builds and publishes new package versions, but it does not submit a
 package to the catalog.
 
 ## When the Core API changes
@@ -82,4 +83,6 @@ Once the GitHub Release is live, run `make catalog` (or `make catalog PKG=<id>`)
 in your repository root to print the JSON entry (`id`, `name`, `category`,
 `version`, `downloadUrl`, `sha256`, `repository`, `description`, `readmeUrl`,
 `homepage`, `updated`) fetched from your published `.sha256` release asset, ready
-to paste into a `Playnux-catalog/registry.json` PR.
+to paste into a `Playnux-catalog/registry.json` PR. Releases from your project
+repository are unsigned; catalog maintainers add the `signature` and `keyId`
+with the release key during the catalog PR (`scripts/sign-release.mjs`).

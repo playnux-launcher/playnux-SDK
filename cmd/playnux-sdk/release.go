@@ -23,16 +23,17 @@ import (
 )
 
 type releaseManifest struct {
-	ID           string            `json:"id"`
-	Name         string            `json:"name"`
-	Version      string            `json:"version"`
-	APIVersion   int               `json:"apiVersion"`
-	Kind         string            `json:"kind"`
-	Entry        string            `json:"entry"`
-	Style        string            `json:"style"`
-	Screens      []releaseScreen   `json:"screens"`
-	PropertyTabs []releaseTab      `json:"propertyTabs"`
-	MenuActions  []json.RawMessage `json:"menuActions"`
+	ID              string            `json:"id"`
+	Name            string            `json:"name"`
+	Version         string            `json:"version"`
+	APIVersion      int               `json:"apiVersion"`
+	APIMinorVersion int               `json:"apiMinorVersion"`
+	Kind            string            `json:"kind"`
+	Entry           string            `json:"entry"`
+	Style           string            `json:"style"`
+	Screens         []releaseScreen   `json:"screens"`
+	PropertyTabs    []releaseTab      `json:"propertyTabs"`
+	MenuActions     []json.RawMessage `json:"menuActions"`
 }
 
 type releaseScreen struct {
@@ -60,8 +61,10 @@ func release(args []string) error {
 	set := flag.NewFlagSet("release", flag.ContinueOnError)
 	projectArg := set.String("project", ".", "path to the developer's own repository")
 	coreArg := set.String("core", "", "path to Playnux/core (defaults to <project>/Playnux/core)")
+	sdkSourceArg := set.String("sdk-source", "", "path to an SDK checkout to use for API compatibility (defaults to <project>/.playnux-sdk)")
 	keyFile := set.String("key-file", "", "path to a base64 PKCS#8 Ed25519 private key (default: PLAYNUX_SIGNING_KEY)")
 	keyID := set.String("key-id", "official-2026", "identifier written next to the signature")
+	includeExisting := set.Bool("include-existing", false, "also package versions that already have release tags (for isolated local development only)")
 	if err := set.Parse(args); err != nil {
 		return err
 	}
@@ -78,10 +81,17 @@ func release(args []string) error {
 		return err
 	}
 	localSDK := filepath.Join(project, sdkDirName)
+	if strings.TrimSpace(*sdkSourceArg) != "" {
+		localSDK, err = filepath.Abs(*sdkSourceArg)
+		if err != nil {
+			return err
+		}
+	}
 	if _, err := os.Stat(filepath.Join(localSDK, "sdk.json")); err != nil {
-		return fmt.Errorf("no SDK copy at %s; run start first", localSDK)
+		return fmt.Errorf("no SDK sdk.json at %s", localSDK)
 	}
 	apiVersion := readSDKAPIVersion(localSDK)
+	apiMinorVersion := readSDKAPIMinorVersion(localSDK)
 	key, err := readSigningKey(*keyFile)
 	if err != nil {
 		return err
@@ -107,7 +117,7 @@ func release(args []string) error {
 	released := 0
 	skipped := 0
 	for _, manifestPath := range packages {
-		m, err := readReleaseManifest(manifestPath, apiVersion)
+		m, err := readReleaseManifest(manifestPath, apiVersion, apiMinorVersion)
 		if err != nil {
 			return err
 		}
@@ -115,13 +125,13 @@ func release(args []string) error {
 		rel, _ := filepath.Rel(project, pkgDir)
 		rel = filepath.ToSlash(rel)
 		published := publishedVersions(tags, m.ID)
-		if version := findString(published, m.Version); version != "" {
+		if version := findString(published, m.Version); version != "" && !*includeExisting {
 			fmt.Printf("Skipped %s %s: version already tagged.\n", m.ID, m.Version)
 			skipped++
 			continue
 		}
 		latest := latestVersion(published)
-		if latest != "" && compareSemver(m.Version, latest) < 0 {
+		if latest != "" && compareSemver(m.Version, latest) < 0 && !*includeExisting {
 			return fmt.Errorf("%s: local version %s is older than published %s", m.ID, m.Version, latest)
 		}
 		archiveName := fmt.Sprintf("%s-%s.zip", m.ID, m.Version)
@@ -219,7 +229,7 @@ func findReleasePackages(project string) ([]string, error) {
 	return found, err
 }
 
-func readReleaseManifest(file string, api int) (releaseManifest, error) {
+func readReleaseManifest(file string, api, minor int) (releaseManifest, error) {
 	data, err := os.ReadFile(file)
 	if err != nil {
 		return releaseManifest{}, err
@@ -228,7 +238,7 @@ func readReleaseManifest(file string, api int) (releaseManifest, error) {
 	if err := json.Unmarshal(data, &m); err != nil {
 		return m, fmt.Errorf("%s: invalid JSON: %w", file, err)
 	}
-	if _, err := validateManifest(file, api); err != nil {
+	if _, err := validateManifest(file, api, minor); err != nil {
 		return m, err
 	}
 	return m, nil

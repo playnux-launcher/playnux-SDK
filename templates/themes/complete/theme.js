@@ -9,8 +9,8 @@
 // Page flow:
 //   1. connect through the runtime and send `ready` so the host reveals the
 //      frame;
-//   2. receive `state` with the public library snapshot;
-//   3. render List/Grid and Big Picture from that snapshot;
+//   2. receive `state` and query the library with `getGames`;
+//   3. render List/Grid and Big Picture from the returned pages;
 //   4. send validated `action` messages for launch, install, favorite, and the
 //      native screens;
 //   5. request aggregated game data for the selected game only.
@@ -27,13 +27,19 @@ const backdropNode = byId("backdrop");
 const titleNode = byId("title");
 const bigPictureNode = byId("big-picture");
 
-let state = { surface: "library", textScale: 1, busy: false, games: [] };
+let state = { surface: "library", textScale: 1, busy: false };
+let games = [];
+let totalGames = 0;
+let libraryRequest = 0;
+let loaded = false;
 let selectedId = "";
 let view = "grid";
 let query = "";
 let plugin = { gameId: "", requestId: "", status: "idle", data: null, error: "" };
 let requestSequence = 0;
 let statusTimer = 0;
+const gameCards = new Map();
+const bigPictureCards = new Map();
 
 let theme = null; // assigned by the connect call at the end of this file
 
@@ -62,14 +68,49 @@ function notice(message) {
 }
 
 function selected() {
-  return state.games.find((game) => game.id === selectedId) ?? null;
+  return games.find((game) => game.id === selectedId) ?? null;
 }
 
 function visibleGames() {
-  const needle = query.trim().toLowerCase();
-  return needle
-    ? state.games.filter((game) => game.name.toLowerCase().includes(needle))
-    : state.games;
+  return games;
+}
+
+function loadGames() {
+  const sequence = ++libraryRequest;
+  const request = { sort: { field: "name", order: "asc" } };
+  const needle = query.trim();
+  if (needle) request.search = needle;
+  void theme.getGames(request).then((page) => {
+    if (sequence !== libraryRequest) return;
+    games = page.items;
+    totalGames = needle ? page.counts.all : page.total;
+    loaded = true;
+    if (!games.some((game) => game.id === selectedId)) selectedId = games[0]?.id ?? "";
+    render();
+    if (selectedId) requestGameData();
+  }).catch(() => {
+    if (sequence !== libraryRequest) return;
+    loaded = true;
+    render();
+  });
+}
+
+function mergeGames(updated) {
+  if (updated.some((game) => game.hidden)) {
+    loadGames();
+    return;
+  }
+  const byID = new Map(updated.map((game) => [game.id, game]));
+  if (updated.some((game) => {
+    const previous = games.find((item) => item.id === game.id);
+    // The Core owns search membership and name order. Re-query when either can change.
+    return !previous || previous.name !== game.name;
+  })) {
+    loadGames();
+    return;
+  }
+  games = games.map((game) => byID.get(game.id) ?? game);
+  render();
 }
 
 function button(text, className, onClick) {
@@ -111,8 +152,8 @@ function playtime(seconds) {
   return hours > 0 ? `${hours} h played` : `${Math.floor(seconds / 60)} min played`;
 }
 
-// List and Grid are two local presentations of the same public snapshot. The
-// theme never asks the host to filter; it filters its own copy of `state.games`.
+// List and Grid present the page queried from the Core. Search asks the Core
+// again instead of applying business filters locally.
 function renderGames() {
   const visible = visibleGames();
   const bigPicture = state.surface === "big-picture";
@@ -121,33 +162,66 @@ function renderGames() {
   byId("view-grid").setAttribute("aria-pressed", String(!list));
   byId("view-list").setAttribute("aria-pressed", String(list));
   countNode.textContent = query.trim()
-    ? `${visible.length} of ${state.games.length} games`
-    : `${state.games.length} ${state.games.length === 1 ? "game" : "games"}`;
-  emptyNode.hidden = visible.length !== 0 || state.games.length === 0;
-  emptyNode.textContent = state.games.length === 0
+    ? `${visible.length} of ${totalGames} games`
+    : `${visible.length} ${visible.length === 1 ? "game" : "games"}`;
+  emptyNode.hidden = visible.length !== 0 || totalGames === 0;
+  emptyNode.textContent = totalGames === 0
     ? "The library is empty. Add a game or configure a source in Playnux."
     : "No game matches this filter.";
 
+  const visibleIDs = new Set(visible.map((game) => game.id));
+  for (const [id, card] of gameCards) {
+    if (visibleIDs.has(id)) continue;
+    card.remove();
+    gameCards.delete(id);
+  }
   let selectedCard = null;
-  gamesNode.replaceChildren(...visible.map((game) => {
-    const card = button("", "game", () => selectGame(game.id));
+  const cards = visible.map((game) => {
+    let card = gameCards.get(game.id);
+    if (!card) {
+      card = button("", "game", () => selectGame(card.dataset.id));
+      card.dataset.id = game.id;
+      const art = artwork(game.cover, initials(game.name), "card-art");
+      const name = document.createElement("span");
+      name.className = "card-name";
+      card.append(art, name);
+      gameCards.set(game.id, card);
+      card.addEventListener("dblclick", () => {
+        const current = games.find((item) => item.id === card.dataset.id);
+        if (current) primaryAction(current);
+      });
+    }
+    card.dataset.id = game.id;
     card.setAttribute("aria-pressed", String(game.id === selectedId));
     if (game.id === selectedId) selectedCard = card;
     card.setAttribute("aria-label", game.name);
     card.title = game.name;
-    card.append(artwork(game.cover, initials(game.name), "card-art"));
-    const name = document.createElement("span");
-    name.textContent = game.name;
-    card.append(name);
-    if (list) {
-      const meta = document.createElement("span");
-      meta.className = "source";
-      meta.textContent = [game.source, game.installed ? "Installed" : "Not installed"].filter(Boolean).join(" · ");
-      card.append(meta);
+    const oldArt = card.querySelector(".card-art");
+    if (card.dataset.cover !== (game.cover || "")) {
+      card.dataset.cover = game.cover || "";
+      oldArt?.replaceWith(artwork(game.cover, initials(game.name), "card-art"));
+    } else if (!oldArt) {
+      card.insertBefore(artwork(game.cover, initials(game.name), "card-art"), card.firstChild);
     }
-    card.addEventListener("dblclick", () => primaryAction(game));
+    card.querySelector(".card-name").textContent = game.name;
+    if (list) {
+      let meta = card.querySelector(".source");
+      if (!meta) {
+        meta = document.createElement("span");
+        meta.className = "source";
+        card.append(meta);
+      }
+      meta.textContent = [game.source, game.installed ? "Installed" : "Not installed"].filter(Boolean).join(" · ");
+    } else card.querySelector(".source")?.remove();
     return card;
-  }));
+  });
+  if (cards.some((card, index) => gamesNode.children[index] !== card)) {
+    const focusedID = gamesNode.contains(document.activeElement) ? document.activeElement.dataset.id : "";
+    gamesNode.replaceChildren(...cards);
+    const target = focusedID && gamesNode.querySelector(`[data-id="${CSS.escape(focusedID)}"]`)
+      || gamesNode.querySelector(`[data-id="${CSS.escape(selectedId)}"]`);
+    target?.focus({ preventScroll: true });
+  }
   if (bigPicture && selectedCard) {
     requestAnimationFrame(() => selectedCard.scrollIntoView({ inline: "center", block: "nearest" }));
   }
@@ -163,7 +237,7 @@ function metaText(game) {
 }
 
 // `capabilities` is a hint copied from the host. The real decision happens in
-// the Core after the action message arrives, so a stale snapshot is harmless.
+// the Core after the action message arrives, so stale local data is harmless.
 function primaryAction(game) {
   if (state.busy) return;
   if (game.capabilities?.launch) action("launch", game.id);
@@ -436,21 +510,22 @@ function requestGameData() {
     .catch((error) => applyGameData({ gameId: game.id, requestId, error: String(error?.message || error) }));
 }
 
-// The host is the source of truth. Replace the local snapshot, keep the
+// The host is the source of truth. Refresh the cached games, keep the
 // selection when it still exists, and request plugin data for a new selection.
 function applyState(data) {
   const previous = selectedId;
+  const changedSurface = state.surface !== (data.surface === "big-picture" ? "big-picture" : "library");
   state = {
     surface: data.surface === "big-picture" ? "big-picture" : "library",
     textScale: Number(data.textScale) || 1,
     busy: Boolean(data.busy),
-    games: Array.isArray(data.games) ? data.games : [],
   };
-  if (!state.games.some((game) => game.id === selectedId)) {
-    selectedId = state.games[0]?.id ?? "";
+  if (!loaded) {
+    loadGames();
+    return;
   }
   render();
-  if (selectedId && selectedId !== previous) {
+  if (selectedId && (selectedId !== previous || changedSurface)) {
     plugin = { gameId: "", requestId: "", status: "idle", data: null, error: "" };
     requestGameData();
   } else if (!selectedId) {
@@ -549,7 +624,7 @@ const bpSearch = runtime.search.createSearch({
   overlay: bpOverlay,
   input: bpInput,
   keyboard,
-  games: () => state.games,
+  games: () => games,
   sort: "name",
   // Enter hands the pad to these cards: the results stay under the query.
   results: () => byId("bp-games"),
@@ -574,17 +649,43 @@ function renderHints() {
 }
 
 function renderBigPicture() {
-  bpGames.replaceChildren(...bpGamesList().map((game) => {
-    const card = button("", "bp-card", () => selectGame(game.id));
-    card.dataset.id = game.id;
+  const list = bpGamesList();
+  const ids = new Set(list.map((game) => game.id));
+  for (const [id, card] of bigPictureCards) {
+    if (ids.has(id)) continue;
+    card.remove();
+    bigPictureCards.delete(id);
+  }
+  const cards = list.map((game) => {
+    let card = bigPictureCards.get(game.id);
+    if (!card) {
+      card = button("", "bp-card", () => selectGame(card.dataset.id));
+      card.dataset.id = game.id;
+      const art = artwork(game.cover, runtime.data.initials(game.name), "card-art");
+      const name = document.createElement("span");
+      name.className = "card-name";
+      card.append(art, name);
+      bigPictureCards.set(game.id, card);
+    }
     card.setAttribute("aria-pressed", String(game.id === selectedId));
     card.title = game.name;
-    card.append(artwork(game.cover, runtime.data.initials(game.name), "card-art"));
-    const name = document.createElement("span");
-    name.textContent = game.name;
-    card.append(name);
+    const oldArt = card.querySelector(".card-art");
+    if (card.dataset.cover !== (game.cover || "")) {
+      card.dataset.cover = game.cover || "";
+      oldArt?.replaceWith(artwork(game.cover, runtime.data.initials(game.name), "card-art"));
+    } else if (!oldArt) {
+      card.insertBefore(artwork(game.cover, runtime.data.initials(game.name), "card-art"), card.firstChild);
+    }
+    card.querySelector(".card-name").textContent = game.name;
     return card;
-  }));
+  });
+  if (cards.some((card, index) => bpGames.children[index] !== card)) {
+    const focusedID = bpGames.contains(document.activeElement) ? document.activeElement.dataset.id : "";
+    bpGames.replaceChildren(...cards);
+    const target = focusedID && bpGames.querySelector(`[data-id="${CSS.escape(focusedID)}"]`)
+      || bpGames.querySelector(`[data-id="${CSS.escape(selectedId)}"]`);
+    target?.focus({ preventScroll: true });
+  }
   renderHints();
 }
 
@@ -649,15 +750,17 @@ bigPictureNode.addEventListener("click", () => {
 byId("bp-search").addEventListener("click", () => bpSearch.open());
 byId("bp-settings").addEventListener("click", () => settings.open());
 
+let searchTimer = 0;
 searchNode.addEventListener("input", () => {
   query = searchNode.value;
-  renderGames();
+  window.clearTimeout(searchTimer);
+  searchTimer = window.setTimeout(loadGames, 120);
 });
 searchNode.addEventListener("keydown", (event) => {
   if (event.key === "Escape") {
     searchNode.value = "";
     query = "";
-    renderGames();
+    loadGames();
     searchNode.blur();
   }
 });
@@ -689,6 +792,8 @@ theme = runtime.bridge.connect({
   // Big Picture provides its own Settings and Exit actions in the drawer.
   ownsBigPictureControls: true,
   onState: applyState,
+  onGamesUpdated: mergeGames,
+  onLibraryChanged: loadGames,
   onActionResult(result) {
     if (result.action !== "favorite" || result.ok) return;
     notice(result.error || "Could not update favorite status.");

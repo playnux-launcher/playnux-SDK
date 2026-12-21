@@ -1,10 +1,1 @@
-{
-  "apiVersion": 3,
-  "description": "The smallest complete HTML theme: a game list and one primary action on the versioned bridge, without the shared runtime.",
-  "entry": "index.html",
-  "id": "minimal-theme",
-  "kind": "theme",
-  "name": "Minimal Theme",
-  "surface": "app",
-  "version": "1.0.0"
-}
+{"apiVersion":3,"description":"The smallest complete HTML theme: a game list and one primary action on the versioned bridge, without the shared runtime.","entry":"index.html","id":"minimal-theme","kind":"theme","name":"Minimal Theme","surface":"app","version":"1.0.0","apiMinorVersion":1}

@@ -160,6 +160,11 @@ export interface PluginSettings {
   saved?: Record<string, boolean>;
 }
 
+export interface PluginSettingsUpdate {
+  values?: Record<string, string>;
+  remove?: string[];
+}
+
 export interface PlaynuxPluginRuntime {
   context: PluginPageContext | null;
   language: string;
@@ -173,8 +178,7 @@ export interface PlaynuxPluginRuntime {
   getGameLaunch(gameID?: string): Promise<GameLaunch>;
   addGameLaunch(update: GameLaunchUpdate, gameID?: string): Promise<GameLaunch>;
   getPluginSettings(): Promise<PluginSettings>;
-  savePluginSettings(values: Record<string, string>): Promise<void>;
-  clearPluginSettings(): Promise<void>;
+  addPluginSettings(update: PluginSettingsUpdate): Promise<void>;
   pickGameExecutable(): Promise<string>;
   pickDirectory(): Promise<string>;
   pickOne<T extends PickOption>(options: PickOneOptions & { options: T[] }): Promise<T | null>;

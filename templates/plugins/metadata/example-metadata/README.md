@@ -19,7 +19,7 @@ stores its URL or path; image loading is a separate operation.
 
 ## Try it
 
-Copy this example into your project's `metadata/` folder and adapt it. Run
+Copy this example into your project's `plugins/<id>/` folder (for example `plugins/metadata-example/`) and adapt it. Run
 `make test` from your project root. The example needs no credentials; run
 metadata enrichment on a game to see its standard fields update.
 

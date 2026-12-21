@@ -10,7 +10,7 @@ Playnux in a sandboxed frame.
   `Playnux.run("page-example.search", ...)` and renders the result with
   `Playnux.ui.pickOne` and `Playnux.ui.list`.
 - `pages/plain.html` ignores the SDK visual components, uses its own CSS, and
-  renders the same `run` result as a plain list.
+  renders the same action result as a plain list.
 
 ## Files
 
@@ -32,7 +32,7 @@ Playnux in a sandboxed frame.
 
 ## Build and try it
 
-Copy this example into your project's `misc/` folder and adapt it. Run
+Copy this example into your project's `plugins/<id>/` folder (for example `plugins/page-example/`) and adapt it. Run
 `make test` from your project root. Keep the `pages/` assets beside the
 manifest-declared paths; your package artifact must include them.
 
