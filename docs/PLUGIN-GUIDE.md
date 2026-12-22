@@ -61,10 +61,29 @@ make test
 ```
 
 `make check` compares the checked-out Core API with the contract version in the
-local SDK copy and validates each `plugin.json`, required README, and declared
-theme asset. `make test` first checks for updates, then runs `go test` and
-`go vet` for the Go modules in your project plus the shared contract suite kept
-inside `.playnux-sdk/`.
+local SDK copy, validates each `plugin.json`, required README, and declared
+theme asset, and builds each package against that Core to open the `.so` and
+compare its `Manifest()` with `plugin.json`. `make test` first checks for
+updates, then runs `go test` and `go vet` for the Go modules in your project
+plus the shared contract suite kept inside `.playnux-sdk/`, and verifies the
+built packages the same way. `make verify-release` re-checks the ZIP archives
+and hashes recorded in `dist/release-plan.json`; `go run
+./.playnux-sdk/cmd/playnux-sdk verify --project . --core ./Playnux/core` runs
+only the package verification before a release exists.
+
+Go plugins are linked with the Core's package hashes: changing shared Core
+packages or the Go toolchain/build tags requires rebuilding and publishing the
+affected packages even if the manifest API version is unchanged. Playnux only
+loads a new `.so` on the next launch; updating a plugin never hot-reloads the
+running process.
+
+Go deduplicates a package by import path across plugins loaded in the same
+process. Keep per-plugin state (including the `Manifest()` version) inside the
+plugin's own package; a shared package that embeds several plugins' manifests
+or caches a version table can make one plugin's binary define another plugin's
+`Manifest()`. Shared packages should export stateless helpers only. The SDK
+verification builds all packages and loads every `.so` together in one helper
+process to detect this.
 
 The update check in `make test` reads `sdkRef` and `coreRef` from
 `playnux-sdk.json`, compares them with `git ls-remote`, updates

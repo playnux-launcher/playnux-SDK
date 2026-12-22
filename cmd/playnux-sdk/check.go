@@ -21,7 +21,21 @@ func check(args []string) error {
 	if err != nil {
 		return err
 	}
-	return checkProject(project, core, sdk)
+	if err := checkProject(project, core, sdk); err != nil {
+		return err
+	}
+	if samePath(project, sdk) {
+		return nil
+	}
+	packages, err := findReleasePackages(project)
+	if err != nil {
+		return err
+	}
+	if len(packages) == 0 {
+		return nil
+	}
+	fmt.Println("Verifying built package artifacts...")
+	return verifyProjectPackages(project, core)
 }
 
 func checkProject(project, core, sdk string) error {
@@ -143,17 +157,44 @@ func equalStrings(a, b []string) bool {
 }
 
 type packageManifest struct {
-	ID              string   `json:"id"`
-	Name            string   `json:"name"`
-	Version         string   `json:"version"`
-	APIVersion      int      `json:"apiVersion"`
-	APIMinorVersion int      `json:"apiMinorVersion"`
-	Kind            string   `json:"kind"`
-	Capabilities    []string `json:"capabilities"`
-	Entry           string   `json:"entry"`
-	Style           string   `json:"style"`
-	Icon            string   `json:"icon"`
-	Surface         string   `json:"surface"`
+	ID              string               `json:"id"`
+	Name            string               `json:"name"`
+	Version         string               `json:"version"`
+	APIVersion      int                  `json:"apiVersion"`
+	APIMinorVersion int                  `json:"apiMinorVersion"`
+	Kind            string               `json:"kind"`
+	Capabilities    []string             `json:"capabilities"`
+	Entry           string               `json:"entry"`
+	Style           string               `json:"style"`
+	Icon            string               `json:"icon"`
+	Surface         string               `json:"surface"`
+	Screens         []manifestPage       `json:"screens"`
+	PropertyTabs    []manifestPage       `json:"propertyTabs"`
+	MenuActions     []manifestMenuAction `json:"menuActions"`
+	Actions         []manifestAction     `json:"actions"`
+	Settings        []manifestSetting    `json:"settings"`
+}
+
+type manifestPage struct {
+	ID         string `json:"id"`
+	Page       string `json:"page"`
+	GameScoped bool   `json:"gameScoped"`
+}
+
+type manifestMenuAction struct {
+	ID       string `json:"id"`
+	Location string `json:"location"`
+	ScreenID string `json:"screenId"`
+	ActionID string `json:"actionId"`
+}
+
+type manifestAction struct {
+	ID   string `json:"id"`
+	Type string `json:"type"`
+}
+
+type manifestSetting struct {
+	Key string `json:"key"`
 }
 
 func findManifests(project, sdk string) ([]string, error) {
@@ -217,6 +258,36 @@ func validateManifest(file string, api int, minor ...int) (packageManifest, erro
 		}
 		if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(m.Icon))); err != nil {
 			return m, fmt.Errorf("%s: plugin icon missing: %s", file, m.Icon)
+		}
+	}
+	for _, screen := range m.Screens {
+		if strings.TrimSpace(screen.Page) == "" {
+			return m, fmt.Errorf("%s: screen %q needs an HTML page", file, screen.ID)
+		}
+		if filepath.IsAbs(screen.Page) || !filepath.IsLocal(filepath.FromSlash(screen.Page)) || strings.Contains(filepath.ToSlash(filepath.Clean(screen.Page)), "..") {
+			return m, fmt.Errorf("%s: invalid screen page %q", file, screen.Page)
+		}
+		if info, err := os.Stat(filepath.Join(root, filepath.FromSlash(screen.Page))); err != nil || !info.Mode().IsRegular() {
+			return m, fmt.Errorf("%s: screen page missing: %s", file, screen.Page)
+		}
+	}
+	for _, tab := range m.PropertyTabs {
+		if strings.TrimSpace(tab.Page) == "" {
+			return m, fmt.Errorf("%s: property tab %q needs an HTML page", file, tab.ID)
+		}
+		if filepath.IsAbs(tab.Page) || !filepath.IsLocal(filepath.FromSlash(tab.Page)) || strings.Contains(filepath.ToSlash(filepath.Clean(tab.Page)), "..") {
+			return m, fmt.Errorf("%s: invalid property tab page %q", file, tab.Page)
+		}
+		if info, err := os.Stat(filepath.Join(root, filepath.FromSlash(tab.Page))); err != nil || !info.Mode().IsRegular() {
+			return m, fmt.Errorf("%s: property tab page missing: %s", file, tab.Page)
+		}
+	}
+	for _, menu := range m.MenuActions {
+		if menu.Location != "app" && menu.Location != "game" {
+			return m, fmt.Errorf("%s: menu action %q has invalid location %q", file, menu.ID, menu.Location)
+		}
+		if menu.ScreenID == "" && menu.ActionID == "" {
+			return m, fmt.Errorf("%s: menu action %q needs screenId or actionId", file, menu.ID)
 		}
 	}
 	if m.Kind == "theme" {

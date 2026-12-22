@@ -44,6 +44,39 @@ before publishing that SDK revision.
 The project's `playnux-sdk.json` records only the refs used for reproducible
 checks. It does not contain SDK source or contract tests.
 
+## Go binary compatibility
+
+A Go plugin (`.so`) is linked with package hashes from the Core it was built
+against. Matching `plugin.json` IDs, versions, and API numbers is not enough:
+if the Core changes any shared package a plugin imports, or if the Go
+toolchain/build tags differ from the Playnux binary, `plugin.Open` rejects the
+binary (`plugin was built with a different version of package ...`).
+
+Official packages must be compiled in the release workflow against the same
+Core commit, Go version, and build tags as the target app. After changing
+shared Core packages, rebuild every affected official plugin and publish new
+package versions; a manifest-only bump does not fix an ABI mismatch.
+
+`make check`, `make test`, `make verify`, and `make release` build each package
+against the selected Core and open the produced `.so` to compare its
+`Manifest()` with `plugin.json`. The release report and plan record
+`coreCommit`, `coreApiVersion`, `goVersion`, and artifact hashes.
+
+Go also deduplicates packages by import path across all plugins loaded in one
+process. Do not put per-plugin data, version tables, or embedded copies of
+several packages' `plugin.json` in a package shared by multiple plugins: the
+first loaded plugin would supply that package to every other plugin, and a
+stale binary would make newer plugins report old versions in `Manifest()`.
+Keep each plugin's version in its own package and use only stateless helpers
+in shared packages. `make check`, `make test`, `make verify`, and
+`make verify-release` load all built plugins together in one helper process to
+catch this kind of cross-plugin divergence.
+
+Updating plugin files does not hot-reload a `.so` that Playnux already opened:
+Go keeps the loaded plugin for the lifetime of the process. Restart Playnux
+after installing or updating a plugin, and never replace a loaded `.so` in
+place.
+
 ## Publishing packages
 
 Versions are tracked with Git tags in the package repository, not in a separate
@@ -57,7 +90,10 @@ On a push to `main` or a manual workflow dispatch,
    `playnux-sdk.json`;
 2. installs Go and native build dependencies and runs `make test`;
 3. runs `make release` to build only packages with a new version;
-4. creates one GitHub Release per new package version, tagged
+4. runs `make verify-release` to re-check every archive in `dist/release-plan.json`
+   (plan hash, source manifest, internal `plugin.json`, `plugin.so`/asset hashes and
+   the manifest/binary checks already performed at build time);
+5. creates one GitHub Release per new package version, tagged
    `<id>-v<version>`, with the `.zip`, `.sha256`, and changelog files.
 
 `make release` walks the project (ignoring `.playnux-sdk/`, `Playnux/`, and
@@ -73,7 +109,8 @@ On a push to `main` or a manual workflow dispatch,
 - writes `dist/<id>-<version>.zip.sha256` and `dist/<id>-<version>.changelog.md`
   (commits touching the package folder since the previous tag);
 - writes `dist/release-plan.json` with only the packages that have new
-  versions.
+  versions and `dist/release-report.json` with `released`/`skipped`/`failed`
+  status per package.
 
 Releases are built and published only by GitHub Actions (`.github/workflows/release.yml`),
 not locally. When the workflow creates a GitHub Release, it also creates the

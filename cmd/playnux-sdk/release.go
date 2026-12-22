@@ -16,6 +16,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -46,16 +47,50 @@ type releaseTab struct {
 }
 
 type releasePlanItem struct {
-	ID        string `json:"id"`
-	Name      string `json:"name"`
-	Version   string `json:"version"`
-	Kind      string `json:"kind"`
-	Tag       string `json:"tag"`
-	Archive   string `json:"archive"`
-	SHA256    string `json:"sha256"`
-	Signature string `json:"signature,omitempty"`
-	KeyID     string `json:"keyId,omitempty"`
-	Changelog string `json:"changelog"`
+	ID                  string `json:"id"`
+	Name                string `json:"name"`
+	Version             string `json:"version"`
+	Kind                string `json:"kind"`
+	Tag                 string `json:"tag"`
+	Archive             string `json:"archive"`
+	SHA256              string `json:"sha256"`
+	Signature           string `json:"signature,omitempty"`
+	KeyID               string `json:"keyId,omitempty"`
+	Changelog           string `json:"changelog"`
+	CoreCommit          string `json:"coreCommit,omitempty"`
+	CoreAPIVersion      int    `json:"coreApiVersion,omitempty"`
+	CoreAPIMinorVersion int    `json:"coreApiMinorVersion,omitempty"`
+	GoVersion           string `json:"goVersion,omitempty"`
+	GoOS                string `json:"goOs,omitempty"`
+	GoArch              string `json:"goArch,omitempty"`
+	Commit              string `json:"commit,omitempty"`
+	PluginSHA256        string `json:"pluginSha256,omitempty"`
+	ManifestSHA256      string `json:"manifestSha256,omitempty"`
+}
+
+type releaseReport struct {
+	GeneratedAt         string                 `json:"generatedAt"`
+	CoreCommit          string                 `json:"coreCommit,omitempty"`
+	CoreAPIVersion      int                    `json:"coreApiVersion"`
+	CoreAPIMinorVersion int                    `json:"coreApiMinorVersion"`
+	GoVersion           string                 `json:"goVersion,omitempty"`
+	GoOS                string                 `json:"goOs,omitempty"`
+	GoArch              string                 `json:"goArch,omitempty"`
+	Packages            []releaseReportPackage `json:"packages"`
+}
+
+type releaseReportPackage struct {
+	ID             string `json:"id"`
+	Version        string `json:"version"`
+	Kind           string `json:"kind"`
+	Tag            string `json:"tag"`
+	Status         string `json:"status"`
+	Error          string `json:"error,omitempty"`
+	Archive        string `json:"archive,omitempty"`
+	ArchiveSHA256  string `json:"archiveSha256,omitempty"`
+	PluginSHA256   string `json:"pluginSha256,omitempty"`
+	ManifestSHA256 string `json:"manifestSha256,omitempty"`
+	Files          int    `json:"files,omitempty"`
 }
 
 func release(args []string) error {
@@ -66,6 +101,7 @@ func release(args []string) error {
 	keyFile := set.String("key-file", "", "path to a base64 PKCS#8 Ed25519 private key (default: PLAYNUX_SIGNING_KEY)")
 	keyID := set.String("key-id", "official-2026-2", "identifier written next to the signature")
 	includeExisting := set.Bool("include-existing", false, "also package versions that already have release tags (for isolated local development only)")
+	allowDirty := set.Bool("allow-dirty", false, "allow uncommitted changes in local development builds")
 	if err := set.Parse(args); err != nil {
 		return err
 	}
@@ -109,68 +145,96 @@ func release(args []string) error {
 		fmt.Println("No plugin.json packages found.")
 		return nil
 	}
+	if err := ensureCleanProject(project, *allowDirty); err != nil {
+		return err
+	}
 	dist := filepath.Join(project, "dist")
 	if err := os.MkdirAll(dist, 0o755); err != nil {
 		return err
 	}
 	planPath := filepath.Join(dist, "release-plan.json")
+	_ = os.Remove(planPath)
 	plan := []releasePlanItem{}
+	coreCommit, _ := runGit(core, "rev-parse", "HEAD")
+	packageCommit := gitCommit(project)
+	goVersion := runtime.Version()
+	goOS, goArch := runtime.GOOS, runtime.GOARCH
+	report := releaseReport{
+		GeneratedAt:         time.Now().UTC().Format(time.RFC3339),
+		CoreCommit:          coreCommit,
+		CoreAPIVersion:      apiVersion,
+		CoreAPIMinorVersion: apiMinorVersion,
+		GoVersion:           goVersion,
+		GoOS:                goOS,
+		GoArch:              goArch,
+		Packages:            []releaseReportPackage{},
+	}
 	released := 0
 	skipped := 0
+	fail := func(entry releaseReportPackage, err error) error {
+		entry.Status = "failed"
+		entry.Error = err.Error()
+		report.Packages = append(report.Packages, entry)
+		writeReleaseReport(dist, report)
+		return err
+	}
 	for _, manifestPath := range packages {
 		m, err := readReleaseManifest(manifestPath, apiVersion, apiMinorVersion)
 		if err != nil {
-			return err
+			return fail(releaseReportPackage{}, err)
 		}
 		pkgDir := filepath.Dir(manifestPath)
 		rel, _ := filepath.Rel(project, pkgDir)
 		rel = filepath.ToSlash(rel)
+		reportEntry := releaseReportPackage{ID: m.ID, Version: m.Version, Kind: m.Kind, Tag: m.ID + "-v" + m.Version}
 		published := publishedVersions(tags, m.ID)
 		if version := findString(published, m.Version); version != "" && !*includeExisting {
 			fmt.Printf("Skipped %s %s: version already tagged.\n", m.ID, m.Version)
+			reportEntry.Status = "skipped"
+			report.Packages = append(report.Packages, reportEntry)
 			skipped++
 			continue
 		}
 		latest := latestVersion(published)
 		if latest != "" && compareSemver(m.Version, latest) < 0 && !*includeExisting {
-			return fmt.Errorf("%s: local version %s is older than published %s", m.ID, m.Version, latest)
+			return fail(reportEntry, fmt.Errorf("%s: local version %s is older than published %s", m.ID, m.Version, latest))
+		}
+		sourceManifest, err := os.ReadFile(manifestPath)
+		if err != nil {
+			return fail(reportEntry, err)
 		}
 		archiveName := fmt.Sprintf("%s-%s.zip", m.ID, m.Version)
 		archivePath := filepath.Join(dist, archiveName)
-		stageDir, err := os.MkdirTemp("", "playnux-release-")
+		pkgReport, err := buildAndValidatePackage(project, core, pkgDir, dist, m, sourceManifest)
 		if err != nil {
-			return err
+			return fail(reportEntry, err)
 		}
-		soPath := ""
-		if m.Kind != "theme" {
-			soPath, err = buildPluginPackage(project, core, pkgDir, m, stageDir)
-			if err != nil {
-				os.RemoveAll(stageDir)
-				return err
-			}
-		}
-		if err := writePackageZip(archivePath, pkgDir, m, soPath); err != nil {
-			os.RemoveAll(stageDir)
-			return err
-		}
-		os.RemoveAll(stageDir)
 		sum, err := fileSHA256(archivePath)
 		if err != nil {
-			return err
+			return fail(reportEntry, err)
 		}
 		if err := os.WriteFile(archivePath+".sha256", []byte(fmt.Sprintf("%s  %s\n", sum, archiveName)), 0o644); err != nil {
-			return err
+			return fail(reportEntry, err)
 		}
 		item := releasePlanItem{
-			ID:        m.ID,
-			Name:      m.Name,
-			Version:   m.Version,
-			Kind:      m.Kind,
-			Tag:       m.ID + "-v" + m.Version,
-			Archive:   archiveName,
-			SHA256:    sum,
-			Changelog: fmt.Sprintf("%s-%s.changelog.md", m.ID, m.Version),
-			KeyID:     "",
+			ID:                  m.ID,
+			Name:                m.Name,
+			Version:             m.Version,
+			Kind:                m.Kind,
+			Tag:                 m.ID + "-v" + m.Version,
+			Archive:             archiveName,
+			SHA256:              sum,
+			Changelog:           fmt.Sprintf("%s-%s.changelog.md", m.ID, m.Version),
+			KeyID:               "",
+			CoreCommit:          coreCommit,
+			CoreAPIVersion:      apiVersion,
+			CoreAPIMinorVersion: apiMinorVersion,
+			GoVersion:           goVersion,
+			GoOS:                goOS,
+			GoArch:              goArch,
+			Commit:              packageCommit,
+			PluginSHA256:        pkgReport.PluginSHA256,
+			ManifestSHA256:      pkgReport.ManifestSHA256,
 		}
 		if key != nil {
 			payload := fmt.Sprintf("playnux-package-v1\n%s\n%s\n%s", m.ID, m.Version, sum)
@@ -186,26 +250,130 @@ func release(args []string) error {
 			}
 			data, _ := json.MarshalIndent(sigData, "", "  ")
 			if err := os.WriteFile(filepath.Join(dist, fmt.Sprintf("%s-%s.signature.json", m.ID, m.Version)), append(data, '\n'), 0o644); err != nil {
-				return err
+				return fail(reportEntry, err)
 			}
 		}
 		changelog := buildChangelog(project, rel, m, latest)
 		if err := os.WriteFile(filepath.Join(dist, item.Changelog), []byte(changelog), 0o644); err != nil {
-			return err
+			return fail(reportEntry, err)
 		}
 		plan = append(plan, item)
+		reportEntry.Status = "released"
+		reportEntry.Archive = archiveName
+		reportEntry.ArchiveSHA256 = pkgReport.ArchiveSHA256
+		reportEntry.PluginSHA256 = pkgReport.PluginSHA256
+		reportEntry.ManifestSHA256 = pkgReport.ManifestSHA256
+		reportEntry.Files = len(pkgReport.Files)
+		report.Packages = append(report.Packages, reportEntry)
 		released++
-		fmt.Printf("Released %s %s -> %s (sha256 %s)\n", m.ID, m.Version, archiveName, sum)
+		fmt.Printf("Released %s %s -> %s (sha256 %s, plugin %s)\n", m.ID, m.Version, archiveName, shortHash(sum), shortHash(pkgReport.PluginSHA256))
+	}
+	if !*allowDirty {
+		if err := ensureCleanProject(project, false); err != nil {
+			return fail(releaseReportPackage{ID: "project"}, fmt.Errorf("project changed during release: %w", err))
+		}
+		if packageCommit != "" && gitCommit(project) != packageCommit {
+			return fail(releaseReportPackage{ID: "project"}, fmt.Errorf("project commit changed during release: started at %s, now %s", packageCommit, gitCommit(project)))
+		}
 	}
 	data, _ := json.MarshalIndent(plan, "", "  ")
 	if err := os.WriteFile(planPath, append(data, '\n'), 0o644); err != nil {
 		return err
 	}
+	writeReleaseReport(dist, report)
 	fmt.Printf("Release summary: %d new, %d unchanged/skipped. Plan: %s\n", released, skipped, planPath)
 	if released == 0 {
 		fmt.Println("No package has a new version.")
 	}
 	return nil
+}
+
+func writeReleaseReport(dist string, report releaseReport) {
+	data, err := json.MarshalIndent(report, "", "  ")
+	if err != nil {
+		return
+	}
+	_ = os.WriteFile(filepath.Join(dist, "release-report.json"), append(data, '\n'), 0o644)
+}
+
+func ensureCleanProject(project string, allowDirty bool) error {
+	out, err := runGit(project, "status", "--porcelain")
+	if err != nil {
+		if allowDirty {
+			return nil
+		}
+		return fmt.Errorf("release requires a clean git checkout: %w", err)
+	}
+	if allowDirty {
+		return nil
+	}
+	dirty := []string{}
+	for _, line := range strings.Split(out, "\n") {
+		line = strings.TrimRight(line, "\r")
+		if len(line) < 4 {
+			continue
+		}
+		path := strings.TrimSpace(line[2:])
+		if idx := strings.LastIndex(path, " -> "); idx >= 0 {
+			path = path[idx+4:]
+		}
+		path = strings.Trim(path, "\"")
+		if path == "" || isGeneratedReleasePath(path) {
+			continue
+		}
+		dirty = append(dirty, path)
+	}
+	if len(dirty) > 0 {
+		if len(dirty) > 8 {
+			dirty = append(dirty[:8], "...")
+		}
+		return fmt.Errorf("release requires a clean git checkout; commit or stash these changes (or pass --allow-dirty for local testing): %s", strings.Join(dirty, ", "))
+	}
+	return nil
+}
+
+func isGeneratedReleasePath(path string) bool {
+	for _, prefix := range []string{"dist/", sdkDirName + "/", "Playnux/", ".cache/"} {
+		if path == strings.TrimSuffix(prefix, "/") || strings.HasPrefix(path, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
+func buildAndValidatePackage(project, core, pkgDir, dist string, m releaseManifest, sourceManifest []byte) (packageReport, error) {
+	archiveName := fmt.Sprintf("%s-%s.zip", m.ID, m.Version)
+	archivePath := filepath.Join(dist, archiveName)
+	tmpArchive := filepath.Join(dist, "."+archiveName+".tmp")
+	_ = os.Remove(tmpArchive)
+	stageDir, err := os.MkdirTemp("", "playnux-release-")
+	if err != nil {
+		return packageReport{}, err
+	}
+	soPath := ""
+	if m.Kind != "theme" {
+		soPath, err = buildPluginPackage(project, core, pkgDir, m, stageDir)
+		if err != nil {
+			os.RemoveAll(stageDir)
+			return packageReport{}, err
+		}
+	}
+	if err := writePackageZip(tmpArchive, pkgDir, m, soPath); err != nil {
+		os.RemoveAll(stageDir)
+		_ = os.Remove(tmpArchive)
+		return packageReport{}, err
+	}
+	os.RemoveAll(stageDir)
+	report, err := validatePackageArchive(tmpArchive, sourceManifest, m)
+	if err != nil {
+		_ = os.Remove(tmpArchive)
+		return packageReport{}, err
+	}
+	if err := os.Rename(tmpArchive, archivePath); err != nil {
+		_ = os.Remove(tmpArchive)
+		return packageReport{}, err
+	}
+	return report, nil
 }
 
 func findReleasePackages(project string) ([]string, error) {
@@ -395,6 +563,13 @@ func buildPluginPackage(project, core, pkgDir string, m releaseManifest, stageDi
 	if err := cmd.Run(); err != nil {
 		return "", fmt.Errorf("build plugin %s: %w", m.ID, err)
 	}
+	expectedManifest, err := os.ReadFile(filepath.Join(pkgDir, "plugin.json"))
+	if err != nil {
+		return "", fmt.Errorf("read plugin.json for %s: %w", m.ID, err)
+	}
+	if err := verifyPluginBinary(moduleDir, alternate, soPath, expectedManifest); err != nil {
+		return "", fmt.Errorf("%s: %w", m.ID, err)
+	}
 	return soPath, nil
 }
 
@@ -417,32 +592,47 @@ func findPackageGoMod(project, pkgDir string) (dir, goMod string) {
 
 func writePackageZip(archivePath, pkgDir string, m releaseManifest, soPath string) error {
 	files := map[string]string{}
-	addFile := func(rel, source string) {
-		rel = filepath.ToSlash(filepath.Clean(rel))
-		if strings.HasPrefix(rel, "..") || filepath.IsAbs(rel) {
-			return
+	addFile := func(rel, source string) error {
+		clean, err := safeArchiveName(filepath.ToSlash(rel))
+		if err != nil {
+			return err
 		}
-		files[rel] = source
+		info, err := os.Stat(source)
+		if err != nil || !info.Mode().IsRegular() {
+			return fmt.Errorf("package file missing: %s", rel)
+		}
+		files[clean] = source
+		return nil
 	}
-	addFile("plugin.json", filepath.Join(pkgDir, "plugin.json"))
+	if err := addFile("plugin.json", filepath.Join(pkgDir, "plugin.json")); err != nil {
+		return err
+	}
 	if m.Icon != "" {
-		addFile(m.Icon, filepath.Join(pkgDir, filepath.FromSlash(m.Icon)))
+		if err := addFile(m.Icon, filepath.Join(pkgDir, filepath.FromSlash(m.Icon))); err != nil {
+			return err
+		}
 	}
 	if _, err := os.Stat(filepath.Join(pkgDir, "README.md")); err == nil {
-		addFile("README.md", filepath.Join(pkgDir, "README.md"))
+		if err := addFile("README.md", filepath.Join(pkgDir, "README.md")); err != nil {
+			return err
+		}
 	} else {
 		return fmt.Errorf("%s: README.md is required", pkgDir)
 	}
 	if soPath != "" {
-		addFile("plugin.so", soPath)
+		if err := addFile("plugin.so", soPath); err != nil {
+			return err
+		}
 	}
 	if m.Kind == "theme" {
 		for _, asset := range []string{m.Entry, m.Style} {
 			if asset != "" {
-				addFile(asset, filepath.Join(pkgDir, asset))
+				if err := addFile(asset, filepath.Join(pkgDir, asset)); err != nil {
+					return err
+				}
 			}
 		}
-		_ = filepath.WalkDir(pkgDir, func(path string, entry fs.DirEntry, err error) error {
+		if err := filepath.WalkDir(pkgDir, func(path string, entry fs.DirEntry, err error) error {
 			if err != nil {
 				return nil
 			}
@@ -463,31 +653,40 @@ func writePackageZip(archivePath, pkgDir string, m releaseManifest, soPath strin
 			if strings.HasPrefix(base, ".") || strings.HasSuffix(base, ".go") || base == "go.mod" || base == "go.sum" || base == "plugin.json" || base == "README.md" {
 				return nil
 			}
-			addFile(rel, path)
-			return nil
-		})
+			return addFile(rel, path)
+		}); err != nil {
+			return err
+		}
 	} else {
 		pageDirs := map[string]bool{}
+		addPage := func(page string) error {
+			if page == "" {
+				return nil
+			}
+			clean, err := safeArchiveName(page)
+			if err != nil {
+				return err
+			}
+			if err := addFile(clean, filepath.Join(pkgDir, filepath.FromSlash(clean))); err != nil {
+				return err
+			}
+			if first := strings.Split(clean, "/")[0]; strings.Contains(clean, "/") {
+				pageDirs[first] = true
+			}
+			return nil
+		}
 		for _, screen := range m.Screens {
-			if screen.Page != "" {
-				addPage := filepath.ToSlash(filepath.Clean(screen.Page))
-				addFile(addPage, filepath.Join(pkgDir, screen.Page))
-				if first := strings.Split(addPage, "/")[0]; strings.Contains(addPage, "/") {
-					pageDirs[first] = true
-				}
+			if err := addPage(screen.Page); err != nil {
+				return err
 			}
 		}
 		for _, tab := range m.PropertyTabs {
-			if tab.Page != "" {
-				addPage := filepath.ToSlash(filepath.Clean(tab.Page))
-				addFile(addPage, filepath.Join(pkgDir, tab.Page))
-				if first := strings.Split(addPage, "/")[0]; strings.Contains(addPage, "/") {
-					pageDirs[first] = true
-				}
+			if err := addPage(tab.Page); err != nil {
+				return err
 			}
 		}
 		for dir := range pageDirs {
-			_ = filepath.WalkDir(filepath.Join(pkgDir, dir), func(path string, entry fs.DirEntry, err error) error {
+			if err := filepath.WalkDir(filepath.Join(pkgDir, dir), func(path string, entry fs.DirEntry, err error) error {
 				if err != nil || entry.IsDir() {
 					return nil
 				}
@@ -495,23 +694,26 @@ func writePackageZip(archivePath, pkgDir string, m releaseManifest, soPath strin
 					return nil
 				}
 				rel, _ := filepath.Rel(pkgDir, path)
-				addFile(rel, path)
-				return nil
-			})
+				return addFile(rel, path)
+			}); err != nil {
+				return err
+			}
 		}
 	}
 	// Package documentation can reference images beside README.md.
-	_ = filepath.WalkDir(filepath.Join(pkgDir, "images"), func(path string, entry fs.DirEntry, err error) error {
+	if err := filepath.WalkDir(filepath.Join(pkgDir, "images"), func(path string, entry fs.DirEntry, err error) error {
 		if err != nil || entry.IsDir() || !entry.Type().IsRegular() {
 			return nil
 		}
 		switch strings.ToLower(filepath.Ext(path)) {
 		case ".png", ".jpg", ".jpeg", ".webp", ".gif", ".avif", ".svg":
 			rel, _ := filepath.Rel(pkgDir, path)
-			addFile(rel, path)
+			return addFile(rel, path)
 		}
 		return nil
-	})
+	}); err != nil && !os.IsNotExist(err) {
+		return err
+	}
 	names := make([]string, 0, len(files))
 	for name := range files {
 		names = append(names, name)
