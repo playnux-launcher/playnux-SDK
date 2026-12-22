@@ -59,6 +59,18 @@ func test(args []string) error {
 	if containsPath(modules, contractModule) {
 		projectModuleCount--
 	}
+	if !samePath(project, sdk) {
+		packages, err := findReleasePackages(project)
+		if err != nil {
+			return err
+		}
+		if len(packages) > 0 {
+			fmt.Printf("▶ Verifying %d built package(s) against Core API %d.%d\n", len(packages), readCoreAPI(core), readCoreAPIMinorVersion(core))
+			if err := verifyProjectPackages(project, core); err != nil {
+				return err
+			}
+		}
+	}
 	fmt.Printf("✓ tests passed for %d project modules and the SDK contract suite\n", projectModuleCount)
 	return nil
 }

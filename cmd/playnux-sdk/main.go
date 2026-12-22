@@ -45,6 +45,10 @@ func main() {
 		err = update(os.Args[2:])
 	case "release":
 		err = release(os.Args[2:])
+	case "verify":
+		err = verify(os.Args[2:])
+	case "verify-release":
+		err = verifyRelease(os.Args[2:])
 	case "catalog":
 		err = catalog(os.Args[2:])
 	case "keygen":
@@ -63,6 +67,6 @@ func main() {
 
 func usage() {
 	fmt.Println("Playnux SDK developer tool")
-	fmt.Println("Usage: playnux-sdk {start|check|test|update|release|catalog|keygen|refresh-contract} [flags]")
+	fmt.Println("Usage: playnux-sdk {start|check|test|update|release|verify|verify-release|catalog|keygen|refresh-contract} [flags]")
 	fmt.Println("Commands are normally run through the SDK Makefile.")
 }

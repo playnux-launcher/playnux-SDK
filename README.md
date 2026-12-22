@@ -62,11 +62,18 @@ See the [plugin guide](docs/PLUGIN-GUIDE.md) for source layout and the
 | SDK | `make test` | Run the tool tests, example modules, and contract suite. |
 | SDK | `make start` | Turn this checkout into an author repository. |
 | SDK | `make refresh-contract` | Maintainer: refresh the contract snapshot from Core. |
-| Author | `make check` | Validate your manifests and compare Core API with the SDK contract. |
+| Author | `make check` | Validate manifest/Core API and build/verify each package against Core. |
 | Author | `make test` | Sync SDK/Core refs, then run your tests and the contract suite. |
-| Author | `make release` | Build and package only packages with a new version (writes `dist/`). |
+| Author | `make release` | Build, verify and package only packages with a new version (writes `dist/`). |
+| Author | `make verify-release` | Re-verify final archives in `dist/` against the plan and Core API. |
 | Author | `make catalog` | Print `Playnux-catalog` JSON entries from published GitHub Releases. |
 | Author | `make sdk-update` | Force updating the ignored SDK and Core copies. |
+
+Go plugins are linked with Core package hashes: changing shared Core packages,
+the Go toolchain, or build tags requires rebuilding and publishing the affected
+plugins, even when the manifest API version is unchanged. `make check`,
+`make test`, and `make release` compare the built `.so` `Manifest()` with
+`plugin.json`; Playnux loads an updated `.so` only after a restart.
 
 If Core moves to a newer plugin API, `make test` explains the mismatch. In
 author mode the sync step updates the ignored copies automatically when the SDK
@@ -77,7 +84,7 @@ project workflow.
 ## Inside the SDK
 
 - [`cmd/playnux-sdk/`](cmd/playnux-sdk/): Go tool for `start`, `check`, `test`,
-  `update`, `release`, `keygen`, and `refresh-contract`.
+  `verify`, `update`, `release`, `verify-release`, `keygen`, and `refresh-contract`.
 - [`contracts/`](contracts/README.md): Core API snapshot, shared Go tests, and
   TypeScript declarations for plugin pages.
 - [`templates/`](templates/README.md): examples to copy manually.

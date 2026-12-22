@@ -232,6 +232,8 @@ sendAction("launch", game.id);
 | `uninstall` | `gameId` | Asks for confirmation, then runs the uninstall command. Rejected when not installed or without `uninstall`. |
 | `favorite` | `gameId`, `favorite` (boolean) | Persists the flag and publishes an updated state. The host replies with `type: "actionResult"`, including `ok` and an optional error. |
 | `properties` | `gameId` | Opens the native Playnux properties dialog. |
+| `gameMenu` | `gameId`, `x`, `y` | Opens the System-owned game context menu at the point (iframe coordinates). The host validates that the game is visible and adds plugin entries itself. |
+| `closeGameMenu` | — | Closes the System-owned game context menu, when it is open. |
 | `addGame` | — | Opens the native Add game dialog. |
 | `settings` | — | Opens the fixed Appearance settings. |
 | `syncAll` | — | Asks the System UI to synchronize connected libraries. |
@@ -244,6 +246,16 @@ sendAction("launch", game.id);
 | `closeNotifications` | — | Closes Playnux notification history, when it is open. |
 | `enterBigPicture` | — | Enters the host's Big Picture mode. |
 | `exitBigPicture` | — | Returns to the library. |
+
+The shared runtime opens the System game menu automatically when the user
+right-clicks an element carrying `data-game-id` (set it on game cards, rows and
+Big Picture cards). A theme can also call `bridge.action("gameMenu", game.id,
+{ x, y })` from its own button. The menu entries belong to System: Play or
+Install, Properties, Launch options, cover/icon editing, metadata download,
+Hide from library, and the game-context plugin entries projected by
+`getGameActions()`. Do not build a private game menu or add browser entries such
+as Reload, Open in new frame or Inspect. The shared runtime also hides the
+WebView browser context menu in System, theme iframes and plugin pages.
 
 The theme does not run commands and does not receive success or error text from
 a command. While an operation runs, `busy` is true and the affected game's
