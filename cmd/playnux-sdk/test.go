@@ -125,7 +125,7 @@ func makeModuleOverrides(project, sdk, core string, modules []string) (map[strin
 	}
 	modFiles := map[string]string{}
 	for _, module := range modules {
-		if samePath(module, sdk) || strings.HasPrefix(module, sdk+string(filepath.Separator)) {
+		if samePath(module, sdk) {
 			continue
 		}
 		original := filepath.Join(module, "go.mod")
