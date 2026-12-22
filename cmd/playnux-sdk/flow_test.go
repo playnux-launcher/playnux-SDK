@@ -616,3 +616,29 @@ func TestWritePackageZipIncludesManifestIcon(t *testing.T) {
 	}
 	t.Fatalf("package archive does not contain manifest icon %q", manifest.Icon)
 }
+
+func TestMakeModuleOverridesIncludesSDKContractModule(t *testing.T) {
+	project := t.TempDir()
+	sdk := filepath.Join(project, sdkDirName)
+	module := filepath.Join(sdk, "contracts", "tests")
+	core := filepath.Join(project, "current-core")
+	writeTestFile(t, filepath.Join(module, "go.mod"), "module example.test/contracts\n\ngo 1.27.2\n\nrequire github.com/playnux/core v0.0.0\n\nreplace github.com/playnux/core => ../stale-core\n")
+	writeTestFile(t, filepath.Join(core, "go.mod"), "module github.com/playnux/core\n\ngo 1.27.2\n")
+
+	modFiles, cleanup, err := makeModuleOverrides(project, sdk, core, []string{module})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cleanup()
+	modFile := modFiles[module]
+	if modFile == "" {
+		t.Fatal("SDK contract module did not receive a temporary Core replacement")
+	}
+	data, err := os.ReadFile(modFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), "replace github.com/playnux/core => "+core) {
+		t.Fatalf("temporary module does not target current Core %s:\n%s", core, data)
+	}
+}
