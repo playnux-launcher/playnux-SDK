@@ -6,6 +6,7 @@ import (
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -576,4 +577,42 @@ func TestReleaseOnlyNewVersionsAndSigns(t *testing.T) {
 	if !strings.Contains(changelog, "## my-theme 1.0.1") || !strings.Contains(changelog, "bump theme") {
 		t.Fatalf("unexpected changelog: %q", changelog)
 	}
+}
+
+func TestWritePackageZipIncludesManifestIcon(t *testing.T) {
+	pkgDir := t.TempDir()
+	writeTestFile(t, filepath.Join(pkgDir, "plugin.json"), `{"id":"my-store","name":"My Store","version":"1.0.0","apiVersion":3,"kind":"store","icon":"assets/icon.png"}`)
+	writeTestFile(t, filepath.Join(pkgDir, "README.md"), "store readme\n")
+	wantIcon := []byte("png fixture")
+	writeTestFile(t, filepath.Join(pkgDir, "assets", "icon.png"), string(wantIcon))
+	archivePath := filepath.Join(t.TempDir(), "my-store.zip")
+	manifest := releaseManifest{ID: "my-store", Name: "My Store", Version: "1.0.0", APIVersion: 3, Kind: "store", Icon: "assets/icon.png"}
+
+	if err := writePackageZip(archivePath, pkgDir, manifest, ""); err != nil {
+		t.Fatal(err)
+	}
+	archive, err := zip.OpenReader(archivePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer archive.Close()
+	for _, file := range archive.File {
+		if file.Name != manifest.Icon {
+			continue
+		}
+		reader, err := file.Open()
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := io.ReadAll(reader)
+		_ = reader.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(got) != string(wantIcon) {
+			t.Fatalf("icon contents = %q, want %q", got, wantIcon)
+		}
+		return
+	}
+	t.Fatalf("package archive does not contain manifest icon %q", manifest.Icon)
 }

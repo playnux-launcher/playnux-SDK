@@ -152,6 +152,7 @@ type packageManifest struct {
 	Capabilities    []string `json:"capabilities"`
 	Entry           string   `json:"entry"`
 	Style           string   `json:"style"`
+	Icon            string   `json:"icon"`
 	Surface         string   `json:"surface"`
 }
 
@@ -210,6 +211,14 @@ func validateManifest(file string, api int, minor ...int) (packageManifest, erro
 		return m, fmt.Errorf("%s: invalid kind %q", file, m.Kind)
 	}
 	root := filepath.Dir(file)
+	if m.Icon != "" {
+		if filepath.IsAbs(m.Icon) || strings.Contains(filepath.Clean(m.Icon), "..") {
+			return m, fmt.Errorf("%s: invalid plugin icon %q", file, m.Icon)
+		}
+		if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(m.Icon))); err != nil {
+			return m, fmt.Errorf("%s: plugin icon missing: %s", file, m.Icon)
+		}
+	}
 	if m.Kind == "theme" {
 		if m.Entry == "" && m.Style == "" {
 			return m, fmt.Errorf("%s: theme needs entry or style", file)

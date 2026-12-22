@@ -31,6 +31,7 @@ type releaseManifest struct {
 	Kind            string            `json:"kind"`
 	Entry           string            `json:"entry"`
 	Style           string            `json:"style"`
+	Icon            string            `json:"icon"`
 	Screens         []releaseScreen   `json:"screens"`
 	PropertyTabs    []releaseTab      `json:"propertyTabs"`
 	MenuActions     []json.RawMessage `json:"menuActions"`
@@ -424,6 +425,9 @@ func writePackageZip(archivePath, pkgDir string, m releaseManifest, soPath strin
 		files[rel] = source
 	}
 	addFile("plugin.json", filepath.Join(pkgDir, "plugin.json"))
+	if m.Icon != "" {
+		addFile(m.Icon, filepath.Join(pkgDir, filepath.FromSlash(m.Icon)))
+	}
 	if _, err := os.Stat(filepath.Join(pkgDir, "README.md")); err == nil {
 		addFile("README.md", filepath.Join(pkgDir, "README.md"))
 	} else {
